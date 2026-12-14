@@ -21,6 +21,11 @@ Tous les fichiers restent **sur l'appareil**, chiffrés avec ton code.
   balayer = photo suivante, glisser vers le bas = fermer. Les vidéos tournent **en boucle** (bouton pour l'enlever).
 - **Retouche photo** : 12 filtres, réglages, recadrage, rotation, miroir, dessin au doigt.
 - **Retouche vidéo** : couper le début et la fin, filtres, réglages, recadrage, rotation, son.
+- **Roue des prénoms** : 5, 10, 20 cases ou un nombre au choix (2 à 100), tirage au hasard animé,
+  retirer le gagnant, mélanger. Les prénoms sont gardés (chiffrés) dans le coffre.
+- **Mises à jour automatiques** : l'appli vérifie `version.json` à chaque retour ; si l'écran du code est affiché
+  elle se recharge tout de suite, sinon un bouton « Mettre à jour » apparaît. Les photos ne sont jamais touchées.
+  À chaque mise en ligne, augmenter `VERSION` dans `js/app.js` **et** le numéro dans `version.json`.
 - **Sauvegarde** : fichier `.coffre` chiffré (albums compris), à enregistrer dans iCloud Drive ou Google Drive,
   à restaurer avec le code de l'époque. Un bandeau et un rappel (chaque jour, semaine ou mois) signalent
   les éléments pas encore sauvegardés.

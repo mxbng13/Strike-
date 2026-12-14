@@ -43,6 +43,7 @@
       <div class="actions">
         <button id="btn-select" class="txt">Choisir</button>
         <button id="btn-album-menu" class="icon hidden" aria-label="Options de l'album"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button>
+        <button id="btn-wheel" class="icon" aria-label="Roue des prénoms"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg></button>
         <button id="btn-settings" class="icon" aria-label="Réglages"><svg viewBox="0 0 24 24"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></button>
         <button id="btn-lock" class="icon" aria-label="Verrouiller"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></button>
       </div>
@@ -133,6 +134,38 @@
     <div id="e-panel" class="e-panel"></div>
     <nav id="e-tools" class="e-tools"></nav>
   </section>
+
+  <!-- Roue des prénoms -->
+  <section id="wheel" class="screen">
+    <header class="topbar">
+      <button id="w-back" class="icon" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+      <div class="title-block center"><strong>Roue des prénoms</strong><span id="w-info"></span></div>
+      <button id="w-shuffle" class="icon" aria-label="Mélanger"><svg viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></button>
+    </header>
+    <div class="w-scroll">
+      <div class="w-stage">
+        <canvas id="w-canvas"></canvas>
+        <div class="w-pointer"></div>
+        <button id="w-spin" class="w-center">Tourner</button>
+      </div>
+      <nav class="chips w-counts" id="w-counts">
+        <button data-n="5">5</button><button data-n="10">10</button><button data-n="20">20</button><button data-n="autre">Autre…</button>
+        <button id="w-clear" class="w-clear">Tout effacer</button>
+      </nav>
+      <div id="w-list" class="w-list"></div>
+    </div>
+    <div id="w-result" class="w-result hidden">
+      <div class="w-card">
+        <button id="w-close" class="w-x" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        <p>Et c'est…</p>
+        <h2 id="w-winner"></h2>
+        <div class="w-btns"><button id="w-remove">Retirer ce prénom</button><button id="w-again" class="main">Relancer</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Mise à jour -->
+  <button id="update-bar" class="update-bar hidden">Nouvelle version prête · <b>Mettre à jour</b></button>
 
   <!-- Feuilles et fenêtres -->
   <div id="sheet" class="sheet hidden"><div class="sheet-card" id="sheet-card"></div></div>

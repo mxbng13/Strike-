@@ -1,5 +1,9 @@
 import * as store from './store.js';
 import { openEditor, closeEditor, editorBusy, editorDraft, editorOpen, loadVideo } from './editor.js';
+import { openWheel, closeWheel, wheelSpinning } from './wheel.js';
+
+// Doit être identique au numéro de version.json (les deux changent à chaque mise en ligne).
+const VERSION = '5';
 
 const $ = (s) => document.querySelector(s);
 const show = (id) => document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
@@ -82,10 +86,11 @@ function choose(title, options) {
 async function confirmBox(title, okLabel = 'Confirmer', danger = true) {
   return (await choose(title, [['ok', okLabel, danger]])) === 'ok';
 }
-function promptText(title, initial = '', okLabel = 'OK') {
+function promptText(title, initial = '', okLabel = 'OK', { placeholder = "Nom de l'album", numeric = false } = {}) {
   return openSheet((card, close) => {
     heading(card, title);
-    const input = Object.assign(document.createElement('input'), { className: 'field', value: initial, maxLength: 60, placeholder: "Nom de l'album" });
+    const input = Object.assign(document.createElement('input'), { className: 'field', value: initial, maxLength: 60, placeholder });
+    if (numeric) { input.inputMode = 'numeric'; input.type = 'number'; input.min = 2; input.max = 100; }
     const btns = document.createElement('div'); btns.className = 'btns';
     const cancel = Object.assign(document.createElement('button'), { textContent: 'Annuler' });
     const ok = Object.assign(document.createElement('button'), { textContent: okLabel, className: 'main' });
@@ -299,6 +304,7 @@ async function lockNow() {
   if (!store.isUnlocked()) return;
   await saveDraft(true);
   saveResume();
+  await closeWheel();
   closeEditor();
   closeViewer(true);
   store.lock();
@@ -310,8 +316,39 @@ async function lockNow() {
   $('#sheet').classList.add('hidden');
   $('#pinmodal').classList.add('hidden');
   busy(null);
+  if (updateReady) { applyUpdate(); return; }
   showLock();
 }
+
+// ---------- Mises à jour : l'appli se met à jour toute seule, les photos ne bougent pas ----------
+// (elles sont dans le stockage du téléphone, pas dans les fichiers de l'appli).
+let updateReady = false;
+async function checkUpdate() {
+  if (location.protocol === 'file:') return;
+  try {
+    const r = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' });
+    const { version } = await r.json();
+    if (!version || version === VERSION) return;
+    updateReady = version;
+    navigator.serviceWorker?.getRegistration?.().then((reg) => reg?.update()).catch(() => {});
+    if (!store.isUnlocked()) applyUpdate(); // écran du code : on recharge tout de suite, rien à perdre
+    else $('#update-bar').classList.remove('hidden');
+  } catch { /* hors ligne */ }
+}
+function applyUpdate() {
+  if (sessionStorage.getItem('cf-upd') === updateReady) { showLock(); return; } // une seule fois, pas de boucle
+  sessionStorage.setItem('cf-upd', updateReady);
+  location.reload();
+}
+$('#update-bar').onclick = async () => {
+  $('#update-bar').classList.add('hidden');
+  busy('Mise à jour…');
+  await saveDraft(true);
+  saveResume();
+  await closeWheel();
+  applyUpdate();
+};
+setInterval(checkUpdate, 30 * 60000);
 
 // ---------- Verrouillage automatique ----------
 document.addEventListener('visibilitychange', () => {
@@ -324,6 +361,7 @@ document.addEventListener('visibilitychange', () => {
     state.hiddenAt = Date.now();
     if (PREF.grace === 0 && !state.busy) lockNow();
   } else {
+    checkUpdate();
     if (!state.suspendLock && state.hiddenAt && Date.now() - state.hiddenAt > PREF.grace * 1000 && !state.busy) lockNow();
     state.hiddenAt = 0;
     $('#privacy').classList.add('hidden');
@@ -332,7 +370,7 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('pagehide', () => { saveResume(); });
 ['pointerdown', 'keydown', 'wheel', 'touchmove'].forEach((ev) => addEventListener(ev, () => { state.lastActive = Date.now(); }, { passive: true }));
 setInterval(() => {
-  if (!store.isUnlocked() || state.busy || state.suspendLock || editorBusy()) return;
+  if (!store.isUnlocked() || state.busy || state.suspendLock || editorBusy() || wheelSpinning()) return;
   const v = $('#v-stage video');
   if (v && !v.paused) { state.lastActive = Date.now(); return; }
   if (Date.now() - state.lastActive > PREF.idle * 60000) lockNow();
@@ -357,7 +395,7 @@ function saveResume() {
   const it = currentItem();
   localStorage.setItem('cf-resume', JSON.stringify({
     filter: state.filter, album: state.album,
-    view: $('#viewer').classList.contains('active') && it ? it.id : null,
+    view: $('#viewer').classList.contains('active') && it ? it.id : $('#wheel').classList.contains('active') ? 'wheel' : null,
     scroll: $('#grid').scrollTop,
   }));
 }
@@ -390,11 +428,27 @@ async function resume() {
     toast('Retouche en cours retrouvée');
     return;
   }
+  if (r.view === 'wheel') { await startWheel(); return; }
   if (r.view) {
     const idx = visibleItems().findIndex((i) => i.id === r.view);
     if (idx >= 0) openViewer(idx, { noFullscreen: true });
   }
 }
+
+// ---------- Roue des prénoms ----------
+async function startWheel() {
+  const data = await store.getSecret('wheel');
+  show('wheel');
+  openWheel({
+    data,
+    save: (d) => (store.isUnlocked() ? store.putSecret('wheel', d) : null),
+    ask: (t) => confirmBox(t, 'Oui', false),
+    prompt: (t, v) => promptText(t, v, 'OK', { placeholder: 'Nombre de prénoms', numeric: true }),
+  });
+  saveResume();
+}
+$('#btn-wheel').onclick = () => startWheel();
+$('#w-back').onclick = async () => { await closeWheel(); show('gallery'); saveResume(); };
 
 // ---------- Données ----------
 async function refresh() {
@@ -432,6 +486,7 @@ function header() {
   $('#btn-back').classList.toggle('hidden', !inAlbum && !picking);
   $('#btn-album-menu').classList.toggle('hidden', !inAlbum || picking);
   $('#btn-settings').classList.toggle('hidden', inAlbum || picking);
+  $('#btn-wheel').classList.toggle('hidden', inAlbum || picking);
   $('#btn-select').classList.toggle('hidden', albumList || picking);
   $('#filters').classList.toggle('hidden', inAlbum || picking);
   $('#fab').classList.toggle('hidden', picking);
@@ -1073,6 +1128,9 @@ async function settings() {
     const note = document.createElement('p'); note.className = 'note';
     note.textContent = 'Tout est chiffré (AES-256, clé dérivée de ton code par Argon2id) et reste sur cet appareil. Il n’y a aucun serveur : sans ton code, personne ne peut voir tes fichiers, pas même le créateur de l’appli. Si tu l’oublies, rien ne peut être récupéré. Exporte une sauvegarde de temps en temps.';
     card.appendChild(note);
+    const ver = document.createElement('p'); ver.className = 'note';
+    ver.textContent = `Version ${VERSION} · se met à jour toute seule, sans toucher à tes photos.`;
+    card.appendChild(ver);
   });
   if (choice === 'pin') changePinFlow();
   else if (choice === 'lock') lockNow();
@@ -1249,4 +1307,5 @@ if (!window.crypto?.subtle || !window.indexedDB || !self.hashwasm) {
   document.body.innerHTML = '<p style="padding:40px;text-align:center">Ce navigateur ne permet pas le chiffrement. Ouvre l’appli en https avec Safari, Chrome ou Firefox à jour.</p>';
 } else {
   showLock();
+  checkUpdate();
 }
