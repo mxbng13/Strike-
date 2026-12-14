@@ -303,3 +303,8 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bord
 /* ---------- Mise à jour ---------- */
 .update-bar { position: fixed; left: 50%; transform: translateX(-50%); top: calc(var(--safe-t) + 8px); z-index: 45; background: var(--accent);
   color: var(--accent-ink); padding: 9px 16px; border-radius: 20px; font-size: 14px; box-shadow: 0 6px 20px #0009; white-space: nowrap; }
+
+/* Vidéo sans vignette : fond dégradé + icône au lieu d'un carré noir */
+.tile.nothumb { background: linear-gradient(135deg, #2a3045, #1a1d27); }
+.tile.nothumb::before { content: ""; position: absolute; inset: 0; margin: auto; width: 34px; height: 34px; border-radius: 50%;
+  background: #ffffff22 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 7v10l8-5Z' fill='white'/%3E%3C/svg%3E") center/20px no-repeat; }
