@@ -212,3 +212,50 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bord
   padding: 10px 16px; border-radius: 22px; font-size: 14px; font-weight: 600; opacity: 0; pointer-events: none; transition: .25s; z-index: 50; max-width: 90vw; text-align: center; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .privacy { position: fixed; inset: 0; z-index: 100; background: var(--bg); }
+
+/* ---------- Ajouts : mot de passe, albums, plein écran ---------- */
+.len-choice { flex-wrap: wrap; justify-content: center; }
+.pw-form { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 300px; margin-top: 10px; }
+.pw-form input { width: 100%; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg3);
+  color: var(--text); font-size: 18px; outline: none; -webkit-user-select: text; user-select: text; }
+.pw-form input:focus { border-color: var(--accent); }
+.pw-form button { padding: 13px; border-radius: 14px; background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.strength { margin-top: 14px !important; font-size: 13px; color: var(--muted); max-width: 300px; }
+.title-block.grow { flex: 1; }
+.title-block h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.grid.albums { grid-template-columns: repeat(2, 1fr); gap: 16px 12px; padding: 4px 14px calc(var(--safe-b) + 100px); }
+@media (min-width: 600px) { .grid.albums { grid-template-columns: repeat(4, 1fr); } }
+.album-card { text-align: left; min-width: 0; }
+.album-card .cover { aspect-ratio: 1; border-radius: 14px; background: var(--bg2); overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.album-card .cover img { width: 100%; height: 100%; object-fit: cover; }
+.album-card .cover svg { width: 40px; height: 40px; color: var(--line); }
+.album-card strong { display: block; margin-top: 7px; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.album-card span { color: var(--muted); font-size: 13px; }
+.album-card.new .cover { border: 2px dashed var(--line); background: none; }
+.album-card.new .cover svg { color: var(--accent); }
+
+.sheet-card .row .tick { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); flex: none; display: flex; align-items: center; justify-content: center; }
+.sheet-card .row .tick.on { background: var(--accent); border-color: var(--accent); }
+.sheet-card .row .tick.on::after { content: ""; width: 9px; height: 5px; border: solid var(--accent-ink); border-width: 0 0 2.5px 2.5px; transform: rotate(-45deg) translate(1px, -1px); }
+.sheet-card .field { display: block; width: calc(100% - 36px); margin: 6px 18px 14px; padding: 13px 14px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--bg3); color: var(--text); font-size: 17px; outline: none; -webkit-user-select: text; user-select: text; }
+.sheet-card .field:focus { border-color: var(--accent); }
+.sheet-card .btns { display: flex; gap: 10px; padding: 0 18px 8px; }
+.sheet-card .btns button { flex: 1; padding: 13px; border-radius: 12px; background: var(--bg3); font-weight: 600; }
+.sheet-card .btns button.main { background: var(--accent); color: var(--accent-ink); }
+.sheet-card .row .switch { width: 46px; height: 28px; border-radius: 14px; background: var(--line); position: relative; flex: none; transition: .2s; }
+.sheet-card .row .switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: .2s; }
+.sheet-card .row .switch.on { background: var(--accent); } .sheet-card .row .switch.on::after { left: 21px; }
+
+/* Visionneuse plein écran */
+#viewer .v-stage img, #viewer .v-stage video { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; }
+#viewer.fill .v-stage img, #viewer.fill .v-stage video { object-fit: cover; }
+#v-fill.on, #v-loop.on { color: var(--accent); }
+.v-vctrl { position: absolute; left: 0; right: 0; bottom: calc(var(--safe-b) + 70px); display: flex; align-items: center; gap: 8px;
+  padding: 0 12px; z-index: 4; font-size: 12px; font-variant-numeric: tabular-nums; }
+.v-vctrl input { flex: 1; }
+.v-vctrl .play, .v-vctrl .pause { fill: #fff; stroke: none; }
+.v-vctrl .pause, .v-vctrl.playing .play { display: none; } .v-vctrl.playing .pause { display: block; }
+.v-vctrl .off, .v-vctrl.muted .on { display: none; } .v-vctrl.muted .off { display: block; }
+#viewer .v-stage .spinner { position: absolute; }

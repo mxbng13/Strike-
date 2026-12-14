@@ -542,7 +542,7 @@ async function exportVideo(progress) {
 }
 
 // ---------- Ouverture / fermeture ----------
-export async function openEditor({ item, blob, ui, onSave, onClose }) {
+export async function openEditor({ item, blob, ui, onSave, onClose, draft = null }) {
   const kind = item.type.startsWith('video') ? 'video' : 'image';
   const url = URL.createObjectURL(blob);
   S = {
@@ -579,11 +579,22 @@ export async function openEditor({ item, blob, ui, onSave, onClose }) {
     throw err;
   }
   if (S !== st) return;
+  if (draft) { // reprise d'une retouche interrompue
+    for (const k of ['rot', 'flip', 'crop', 'look', 'strokes', 'aspect', 'aspectName', 'muted', 'tool']) if (draft[k] != null) S[k] = draft[k];
+    if (kind === 'video' && draft.trim) {
+      S.trim = { start: clamp(draft.trim.start, 0, S.duration), end: clamp(draft.trim.end, 0, S.duration) };
+      if (S.trim.end <= S.trim.start) S.trim = { start: 0, end: S.duration };
+      S.video.muted = S.muted;
+      await seek(S.video, S.trim.start);
+    }
+    if (!tools().some(([id]) => id === S.tool)) S.tool = 'filters';
+    S.dirty = true;
+  }
 
   $('#e-title').textContent = kind === 'image' ? 'Modifier la photo' : 'Modifier la vidéo';
   $('#e-timeline').classList.toggle('hidden', kind !== 'video');
-  $('#crop-box').classList.add('hidden');
-  $('#editor').classList.remove('drawing');
+  $('#crop-box').classList.toggle('hidden', S.tool !== 'crop');
+  $('#editor').classList.toggle('drawing', S.tool === 'draw');
   bindCrop(); bindDraw(); bindTimeline();
   renderTools(); renderPanel();
   const onResize = () => S === st && layout();
@@ -632,5 +643,13 @@ export function closeEditor() {
   $('#e-panel').innerHTML = '';
   const cv = canvas(); cv.width = cv.height = 1;
 }
+
+// État de la retouche en cours, pour la retrouver après un verrouillage.
+export function editorDraft() {
+  if (!S || !S.dirty) return null;
+  const { rot, flip, crop, look, strokes, aspect, aspectName, trim, muted, tool } = S;
+  return JSON.parse(JSON.stringify({ itemId: S.item.id, rot, flip, crop, look, strokes, aspect, aspectName, trim, muted, tool }));
+}
+export const editorOpen = () => !!S;
 
 export const editorBusy = () => !!(S && S.video && !S.video.paused);

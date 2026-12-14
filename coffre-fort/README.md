@@ -5,21 +5,23 @@ Tous les fichiers restent **sur l'appareil**, chiffrés avec ton code.
 
 ## Ce qu'elle fait
 
-- **Code d'accès** à 4 ou 6 chiffres, demandé à chaque ouverture.
-  Le coffre se verrouille dès qu'on quitte l'appli, et après 1, 3, 5 ou 10 min sans rien toucher.
-  Après 5 codes faux : attente de 30 s, puis de plus en plus longue (jusqu'à 15 min).
-- **Chiffrement** AES-256-GCM (WebCrypto). La clé vient du code (PBKDF2, 600 000 tours).
-  Les noms, dates, vignettes et fichiers sont tous chiffrés dans IndexedDB.
-- **Galerie** : photos et vidéos, filtres Tout / Photos / Vidéos / Favoris, sélection multiple
-  (appui long ou « Choisir »), export ou suppression groupés.
-- **Visionneuse** : balayage gauche/droite, glisser vers le bas pour fermer, favori, export (partage ou téléchargement).
-- **Retouche photo** : 12 filtres, exposition, luminosité, contraste, saturation, chaleur, vignette,
-  recadrage (libre, original, 1:1, 4:5, 16:9, 9:16), rotation, miroir, dessin au doigt.
-- **Retouche vidéo** : couper le début et la fin, mêmes filtres et réglages, recadrage, rotation, miroir, couper le son.
-  La vidéo est recréée en temps réel : garder l'appli ouverte pendant l'enregistrement.
-- On enregistre en **copie** ou on **remplace** l'original.
-- **Sauvegarde** : un fichier `.coffre` (toujours chiffré) à garder ailleurs ; « Restaurer » le recharge
-  avec le code utilisé au moment de la sauvegarde.
+- **Code d'accès** : 4, 6 ou 8 chiffres, ou un mot de passe (le plus sûr).
+  Quand on quitte l'appli : verrouillage immédiat, ou après 30 s / 2 min. Verrouillage aussi après 1 à 10 min sans activité.
+  Après 5 codes faux : attente de 30 s, puis de plus en plus longue. Option : tout effacer après 10 codes faux.
+- **Chiffrement** AES-256-GCM. La clé est dérivée du code par **Argon2id** (64 Mo de mémoire par essai),
+  ce qui rend très coûteux de deviner le code en masse. Les noms, dates, albums, vignettes et fichiers sont tous chiffrés.
+  Il n'y a aucun serveur : sans le code, personne ne peut voir les fichiers, pas même le créateur de l'appli.
+  Les coffres créés avec la 1re version (PBKDF2) passent à Argon2id automatiquement à la prochaine ouverture.
+- **Rien ne disparaît** : les données sont gardées dans le stockage protégé du téléphone, et en rouvrant l'appli
+  on retrouve l'écran où on était (album, photo ouverte, position dans la galerie) et la retouche en cours.
+- **Albums** : créer, renommer, supprimer ; ajouter depuis le coffre, depuis la sélection ou depuis la visionneuse ;
+  une photo peut être dans plusieurs albums. Importer depuis un album range directement dedans.
+- **Galerie** : Tout / Photos / Vidéos / Favoris / Albums, sélection multiple (appui long ou « Choisir »).
+- **Visionneuse plein écran** : toucher = cacher les boutons, double-toucher = remplir tout l'écran,
+  balayer = photo suivante, glisser vers le bas = fermer. Les vidéos tournent **en boucle** (bouton pour l'enlever).
+- **Retouche photo** : 12 filtres, réglages, recadrage, rotation, miroir, dessin au doigt.
+- **Retouche vidéo** : couper le début et la fin, filtres, réglages, recadrage, rotation, son.
+- **Sauvegarde** : fichier `.coffre` chiffré (albums compris), à restaurer avec le code de l'époque.
 
 ⚠️ Le code ne peut pas être récupéré : sans lui, personne (pas même toi) ne peut ouvrir les fichiers.
 Effacer les données du navigateur efface aussi le coffre : fais des sauvegardes.
@@ -46,5 +48,6 @@ js/app.js                  écran du code, galerie, visionneuse, réglages, verr
 js/store.js                chiffrement + stockage IndexedDB + sauvegarde/restauration
 js/editor.js               éditeur photo et vidéo
 js/colors.js               filtres et réglages de couleur
+js/vendor/argon2.min.js    Argon2id (hash-wasm, licence MIT)
 sw.js, manifest.webmanifest, icons/   installation et fonctionnement hors ligne
 ```

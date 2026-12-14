@@ -1,10 +1,13 @@
-// Stockage chiffré : IndexedDB + WebCrypto (AES-GCM 256, clé dérivée du code par PBKDF2).
+// Stockage chiffré : IndexedDB + WebCrypto (AES-GCM 256).
+// La clé qui ouvre le coffre est dérivée du code par Argon2id (64 Mo de mémoire par essai :
+// très coûteux à deviner en masse, même avec des cartes graphiques).
 // Une clé de données aléatoire chiffre tout ; elle est elle-même chiffrée par la clé du code.
-// Changer de code ne rechiffre donc que cette petite clé.
+// Sans le code, personne (ni le développeur, ni un serveur, il n'y en a pas) ne peut rien lire.
 
 const DB_NAME = 'coffre-fort';
 const DB_VERSION = 1;
-const ITERATIONS = 600000;
+const ITERATIONS = 600000; // ancien format (PBKDF2), migré automatiquement
+const ARGON = { m: 65536, t: 3 }; // 64 Mo, 3 passes
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
@@ -49,6 +52,16 @@ async function pinKey(pin, salt, iterations) {
     base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'],
   );
 }
+async function kdf(secret, auth) {
+  if (auth.kdf === 'argon2id') {
+    const raw = await self.hashwasm.argon2id({
+      password: secret, salt: auth.salt, parallelism: 1, iterations: auth.t, memorySize: auth.m,
+      hashLength: 32, outputType: 'binary',
+    });
+    return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+  }
+  return pinKey(secret, auth.salt, auth.iterations);
+}
 async function encryptWith(key, data) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const out = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, data);
@@ -69,10 +82,10 @@ export async function hasPin() {
 }
 
 async function wrapRaw(pin, raw) {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const k = await pinKey(pin, salt, ITERATIONS);
+  const auth = { kdf: 'argon2id', salt: crypto.getRandomValues(new Uint8Array(16)), ...ARGON };
+  const k = await kdf(pin, auth);
   const w = await encryptWith(k, raw);
-  return { salt, iterations: ITERATIONS, iv: w.iv, wrapped: w.data };
+  return { ...auth, iv: w.iv, wrapped: w.data };
 }
 
 export async function createPin(pin) {
@@ -86,7 +99,7 @@ export async function createPin(pin) {
 }
 
 async function unwrap(pin, auth) {
-  const k = await pinKey(pin, auth.salt, auth.iterations);
+  const k = await kdf(pin, auth);
   return decryptWith(k, auth.iv, auth.wrapped); // lève une erreur si le code est faux
 }
 
@@ -96,6 +109,12 @@ export async function unlock(pin) {
   try {
     const raw = await unwrap(pin, auth);
     dataKey = await importDataKey(raw);
+    if (auth.kdf !== 'argon2id') { // mise à niveau de la protection
+      const next = await wrapRaw(pin, raw);
+      const t = tx(['config'], 'readwrite');
+      t.objectStore('config').put(next, 'auth');
+      await done(t);
+    }
     return true;
   } catch {
     return false;
@@ -129,6 +148,26 @@ export async function wipeAll() {
   await done(t);
   dataKey = null;
 }
+
+// ---------- Données chiffrées diverses (albums, brouillon, position) ----------
+export async function getSecret(name) {
+  const r = await get('config', name);
+  if (!r) return null;
+  try { return await decJSON(r.iv, r.data); } catch { return null; }
+}
+export async function putSecret(name, obj) {
+  const e = await encJSON(obj);
+  const t = tx(['config'], 'readwrite');
+  t.objectStore('config').put({ iv: e.iv, data: e.data }, name);
+  await done(t);
+}
+export async function delSecret(name) {
+  const t = tx(['config'], 'readwrite');
+  t.objectStore('config').delete(name);
+  await done(t);
+}
+export const getAlbums = async () => (await getSecret('albums')) || [];
+export const saveAlbums = (list) => putSecret('albums', list);
 
 // ---------- Fichiers ----------
 // meta = { name, type, size, date, added, w, h, duration, fav }
@@ -194,8 +233,11 @@ const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 export async function exportBackup(onProgress) {
   const auth = await get('config', 'auth');
+  const al = await get('config', 'albums');
   const header = enc.encode(JSON.stringify({
+    kdf: auth.kdf, m: auth.m, t: auth.t,
     salt: toB64(auth.salt), iterations: auth.iterations, iv: toB64(auth.iv), wrapped: toB64(auth.wrapped),
+    albums: al ? { iv: toB64(al.iv), data: toB64(al.data) } : null,
   }));
   const parts = [MAGIC, u32(header.length), header];
   const ids = (await getAll('items')).map((r) => r.id);
@@ -226,9 +268,15 @@ export async function importBackup(file, pin, onProgress) {
   const h = JSON.parse(dec.decode(await readBuf(await readU32())));
   let key;
   try {
-    const raw = await unwrap(pin, { salt: fromB64(h.salt), iterations: h.iterations, iv: fromB64(h.iv), wrapped: fromB64(h.wrapped) });
+    const raw = await unwrap(pin, { kdf: h.kdf, m: h.m, t: h.t, salt: fromB64(h.salt), iterations: h.iterations, iv: fromB64(h.iv), wrapped: fromB64(h.wrapped) });
     key = await importDataKey(raw);
   } catch { throw new Error('Code de la sauvegarde incorrect'); }
+  if (h.albums) { // fusion des albums
+    const theirs = JSON.parse(dec.decode(await decryptWith(key, fromB64(h.albums.iv), fromB64(h.albums.data))));
+    const mine = await getAlbums();
+    const ids = new Set(mine.map((a) => a.id));
+    await saveAlbums([...mine, ...theirs.filter((a) => !ids.has(a.id))]);
+  }
   const existing = new Set((await getAll('items')).map((r) => r.id));
   let added = 0;
   while (pos < file.size) {

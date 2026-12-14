@@ -1,29 +1,37 @@
 import * as store from './store.js';
-import { openEditor, closeEditor, editorBusy, loadVideo } from './editor.js';
+import { openEditor, closeEditor, editorBusy, editorDraft, editorOpen, loadVideo } from './editor.js';
 
 const $ = (s) => document.querySelector(s);
 const show = (id) => document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
+const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
 
 const state = {
-  items: [], filter: 'all', selecting: false, sel: new Set(),
-  thumbs: new Map(), // id -> objectURL
+  items: [], albums: [], filter: 'all', album: null,
+  selecting: false, sel: new Set(), pickFor: null,
+  thumbs: new Map(), // id -> objectURL (révoquées au verrouillage)
   viewIndex: -1, viewUrl: null,
-  busy: false, suspendLock: 0, lastActive: Date.now(),
+  busy: false, suspendLock: 0, lastActive: Date.now(), hiddenAt: 0,
+  lastDraft: null,
 };
 
+// Préférences non secrètes (aucune donnée personnelle)
+const ls = (k, d) => { const v = localStorage.getItem(k); return v == null ? d : v; };
 const PREF = {
-  get len() { return +(localStorage.getItem('cf-len') || 6); },
-  set len(v) { localStorage.setItem('cf-len', v); },
-  get idle() { return +(localStorage.getItem('cf-idle') || 3); },
-  set idle(v) { localStorage.setItem('cf-idle', v); },
+  get mode() { return ls('cf-len', '6'); }, set mode(v) { localStorage.setItem('cf-len', v); },
+  get idle() { return +ls('cf-idle', 3); }, set idle(v) { localStorage.setItem('cf-idle', v); },
+  get grace() { return +ls('cf-grace', 0); }, set grace(v) { localStorage.setItem('cf-grace', v); },
+  get loop() { return ls('cf-loop', '1') === '1'; }, set loop(v) { localStorage.setItem('cf-loop', v ? '1' : '0'); },
+  get fill() { return ls('cf-fill', '0') === '1'; }, set fill(v) { localStorage.setItem('cf-fill', v ? '1' : '0'); },
+  get wipe() { return ls('cf-wipe', '0') === '1'; }, set wipe(v) { localStorage.setItem('cf-wipe', v ? '1' : '0'); },
 };
+const modeLabel = (m) => (m === 'pw' ? 'mot de passe' : `code à ${m} chiffres`);
 
 // ---------- Petits outils d'interface ----------
 let toastTimer;
 function toast(msg) {
   const t = $('#toast');
   t.textContent = msg; t.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
 }
 function busy(text, pct) {
   state.busy = text != null;
@@ -52,98 +60,122 @@ function row(label, { value = '', danger = false, icon = '' } = {}) {
   b.querySelector('.v').textContent = value;
   return b;
 }
+const heading = (card, text) => { const h = document.createElement('h3'); h.textContent = text; card.appendChild(h); };
+const group = (card) => { const g = document.createElement('div'); g.className = 'group'; card.appendChild(g); return g; };
 function choose(title, options) {
   return openSheet((card, close) => {
-    card.insertAdjacentHTML('beforeend', '<h3></h3>');
-    card.querySelector('h3').textContent = title;
-    const g = document.createElement('div'); g.className = 'group';
+    heading(card, title);
+    const g = group(card);
     for (const [id, label, danger] of options) { const b = row(label, { danger }); b.onclick = () => close(id); g.appendChild(b); }
-    const c = document.createElement('div'); c.className = 'group';
-    const cancel = row('Annuler'); cancel.onclick = () => close(null); c.appendChild(cancel);
-    card.append(g, c);
+    const cancel = row('Annuler'); cancel.onclick = () => close(null); group(card).appendChild(cancel);
   });
 }
 async function confirmBox(title, okLabel = 'Confirmer', danger = true) {
   return (await choose(title, [['ok', okLabel, danger]])) === 'ok';
 }
+function promptText(title, initial = '', okLabel = 'OK') {
+  return openSheet((card, close) => {
+    heading(card, title);
+    const input = Object.assign(document.createElement('input'), { className: 'field', value: initial, maxLength: 60, placeholder: "Nom de l'album" });
+    const btns = document.createElement('div'); btns.className = 'btns';
+    const cancel = Object.assign(document.createElement('button'), { textContent: 'Annuler' });
+    const ok = Object.assign(document.createElement('button'), { textContent: okLabel, className: 'main' });
+    const submit = () => { const v = input.value.trim(); if (v) close(v); else input.focus(); };
+    cancel.onclick = () => close(null); ok.onclick = submit;
+    input.onkeydown = (e) => { if (e.key === 'Enter') submit(); };
+    btns.append(cancel, ok);
+    card.append(input, btns);
+    setTimeout(() => input.focus(), 50);
+  });
+}
 const ui = { toast, busy, choose, confirm: confirmBox };
 
-// ---------- Pavé numérique ----------
-function buildPad(padEl, dotsEl, { length, onDone, okButton = false }) {
+// ---------- Saisie du code (pavé ou mot de passe) ----------
+function buildEntry({ padEl, dotsEl, formEl, mode, onDone }) {
+  const pw = mode === 'pw';
+  padEl.classList.toggle('hidden', pw);
+  dotsEl.classList.toggle('hidden', pw);
+  formEl.classList.toggle('hidden', !pw);
+  const entry = {
+    locked: false, press: () => {}, error() {
+      const el = pw ? formEl : dotsEl;
+      el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); navigator.vibrate?.(200);
+    },
+    focus() { if (pw) setTimeout(() => formEl.querySelector('input').focus(), 60); },
+  };
+  if (pw) {
+    const input = formEl.querySelector('input');
+    input.value = '';
+    padEl.innerHTML = ''; dotsEl.innerHTML = '';
+    formEl.onsubmit = (e) => {
+      e.preventDefault();
+      if (entry.locked || !input.value) return;
+      const v = input.value; input.value = ''; onDone(v);
+    };
+    entry.focus();
+    return entry;
+  }
+  formEl.onsubmit = null;
+  const length = +mode;
   let value = '';
   const paint = () => {
-    const n = okButton ? Math.max(length, value.length) : length;
     dotsEl.innerHTML = '';
-    for (let i = 0; i < n; i++) { const d = document.createElement('i'); if (i < value.length) d.className = 'on'; dotsEl.appendChild(d); }
-    if (okBtn) okBtn.disabled = value.length < 4;
+    for (let i = 0; i < length; i++) { const d = document.createElement('i'); if (i < value.length) d.className = 'on'; dotsEl.appendChild(d); }
   };
   padEl.innerHTML = '';
-  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', okButton ? 'ok' : '', '0', 'del'];
-  let okBtn = null;
-  for (const k of keys) {
+  for (const k of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del']) {
     const b = document.createElement('button');
-    if (k === 'del') { b.className = 'ghost'; b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1Z"/><path d="m16 9-5 6M11 9l5 6"/></svg>'; b.setAttribute('aria-label', 'Effacer'); }
-    else if (k === 'ok') { b.className = 'ok'; b.innerHTML = '<svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>'; okBtn = b; b.setAttribute('aria-label', 'Valider'); }
+    if (k === 'del') { b.className = 'ghost'; b.setAttribute('aria-label', 'Effacer'); b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1Z"/><path d="m16 9-5 6M11 9l5 6"/></svg>'; }
     else if (!k) b.className = 'blank';
     else b.textContent = k;
-    b.onclick = () => press(k);
+    b.onclick = () => entry.press(k);
     padEl.appendChild(b);
   }
-  const press = (k) => {
-    if (pad.locked) return;
+  entry.press = (k) => {
+    if (entry.locked || !k) return;
     if (k === 'del') value = value.slice(0, -1);
-    else if (k === 'ok') { if (value.length >= 4) { const v = value; value = ''; paint(); onDone(v); } return; }
-    else if (k && value.length < (okButton ? 8 : length)) value += k;
+    else if (/^\d$/.test(k) && value.length < length) value += k;
     paint();
-    if (!okButton && value.length === length) { const v = value; setTimeout(() => { value = ''; paint(); onDone(v); }, 120); }
-  };
-  const pad = {
-    locked: false, press,
-    error() { dotsEl.classList.remove('shake'); void dotsEl.offsetWidth; dotsEl.classList.add('shake'); navigator.vibrate?.(200); },
-    setLength(n) { length = n; value = ''; paint(); },
+    if (value.length === length) { const v = value; entry.locked = true; setTimeout(() => { value = ''; paint(); entry.locked = false; onDone(v); }, 120); }
   };
   paint();
-  return pad;
+  return entry;
 }
 
 let activePad = null;
 document.addEventListener('keydown', (e) => {
-  if (!activePad) return;
+  if (!activePad || e.target.tagName === 'INPUT') return;
   if (/^[0-9]$/.test(e.key)) activePad.press(e.key);
   else if (e.key === 'Backspace') activePad.press('del');
-  else if (e.key === 'Enter') activePad.press('ok');
 });
 
-// Fenêtre de saisie d'un code (changer le code, confirmer une suppression, restaurer).
-function askPin(title, sub, { length = PREF.len, free = false } = {}) {
+// Fenêtre de saisie d'un code (changer le code, confirmer, restaurer).
+function askPin(title, sub, { mode = PREF.mode } = {}) {
   return new Promise((resolve) => {
     const m = $('#pinmodal');
     $('#pm-title').textContent = title; $('#pm-sub').textContent = sub; $('#pm-msg').textContent = '';
     const prev = activePad;
     const finish = (v) => { m.classList.add('hidden'); activePad = prev; resolve(v); };
-    const pad = buildPad($('#pm-pad'), $('#pm-dots'), { length, okButton: free, onDone: (v) => finish(v) });
-    activePad = pad;
+    activePad = buildEntry({ padEl: $('#pm-pad'), dotsEl: $('#pm-dots'), formEl: $('#pm-pw'), mode, onDone: finish });
     $('#pm-close').onclick = () => finish(null);
     m.classList.remove('hidden');
+    activePad.focus();
   });
 }
-function pinMsg(text) { $('#pm-msg').textContent = text; }
 
 // ---------- Écran du code ----------
 const FAILS = {
-  get n() { return +(localStorage.getItem('cf-fails') || 0); },
-  set n(v) { localStorage.setItem('cf-fails', v); },
-  get until() { return +(localStorage.getItem('cf-until') || 0); },
-  set until(v) { localStorage.setItem('cf-until', v); },
+  get n() { return +ls('cf-fails', 0); }, set n(v) { localStorage.setItem('cf-fails', v); },
+  get until() { return +ls('cf-until', 0); }, set until(v) { localStorage.setItem('cf-until', v); },
 };
 
 let lockTimer;
-function lockCountdown(pad) {
+function lockCountdown(entry) {
   clearInterval(lockTimer);
   const tick = () => {
     const left = Math.ceil((FAILS.until - Date.now()) / 1000);
-    if (left <= 0) { clearInterval(lockTimer); pad.locked = false; $('#lock-msg').textContent = ''; return; }
-    pad.locked = true;
+    if (left <= 0) { clearInterval(lockTimer); entry.locked = false; $('#lock-msg').textContent = ''; return; }
+    entry.locked = true;
     $('#lock-msg').textContent = `Trop d'essais. Réessaie dans ${left >= 60 ? Math.ceil(left / 60) + ' min' : left + ' s'}`;
   };
   tick();
@@ -156,85 +188,113 @@ async function showLock() {
   const first = !(await store.hasPin());
   $('#lock-msg').textContent = '';
   $('#lock-len').classList.toggle('hidden', !first);
+  $('#lock-strength').classList.add('hidden');
   if (first) setupFlow(); else unlockFlow();
 }
 
 function unlockFlow() {
   $('#lock-title').textContent = 'Coffre';
-  $('#lock-sub').textContent = 'Entre ton code';
-  const pad = buildPad($('#lock-pad'), $('#lock-dots'), {
-    length: PREF.len,
+  const sub = PREF.mode === 'pw' ? 'Entre ton mot de passe' : 'Entre ton code';
+  $('#lock-sub').textContent = sub;
+  const entry = buildEntry({
+    padEl: $('#lock-pad'), dotsEl: $('#lock-dots'), formEl: $('#lock-pw'), mode: PREF.mode,
     onDone: async (pin) => {
-      pad.locked = true;
+      entry.locked = true;
       $('#lock-sub').textContent = 'Ouverture…';
+      $('#lock-msg').textContent = '';
       const ok = await store.unlock(pin);
-      $('#lock-sub').textContent = 'Entre ton code';
-      pad.locked = false;
+      $('#lock-sub').textContent = sub;
+      entry.locked = false;
       if (ok) { FAILS.n = 0; FAILS.until = 0; enterVault(); return; }
-      pad.error();
+      entry.error();
+      entry.focus();
       const n = ++FAILS.n;
-      if (n >= 5) { FAILS.until = Date.now() + Math.min(30000 * 2 ** (n - 5), 15 * 60000); lockCountdown(pad); }
-      else $('#lock-msg').textContent = `Code incorrect (${5 - n} essai${5 - n > 1 ? 's' : ''} avant attente)`;
+      if (PREF.wipe && n >= 10) {
+        await store.wipeAll();
+        FAILS.n = 0; FAILS.until = 0;
+        localStorage.removeItem('cf-resume');
+        toast('10 codes faux : le coffre a été effacé');
+        showLock();
+        return;
+      }
+      const wipeWarn = PREF.wipe ? ` Effacement du coffre dans ${plural(10 - n, 'essai')}.` : '';
+      if (n >= 5) { FAILS.until = Date.now() + Math.min(30000 * 2 ** (n - 5), 15 * 60000); lockCountdown(entry); if (wipeWarn) toast(wipeWarn.trim()); }
+      else $('#lock-msg').textContent = (PREF.mode === 'pw' ? 'Mot de passe incorrect.' : 'Code incorrect.') + wipeWarn;
     },
   });
-  activePad = pad;
-  if (FAILS.until > Date.now()) lockCountdown(pad);
+  activePad = entry;
+  if (FAILS.until > Date.now()) lockCountdown(entry);
 }
 
+const STRENGTH = {
+  4: 'Code court : pratique mais plus facile à deviner.',
+  6: 'Bon compromis. Pour une sécurité maximale, choisis un mot de passe.',
+  8: 'Très bon niveau de protection.',
+  pw: 'Le plus sûr : au moins 8 caractères, avec lettres, chiffres et symboles.',
+};
 function setupFlow() {
-  let len = 6, first = null;
+  let mode = '6', first = null, entry;
   const lenBox = $('#lock-len');
   const start = () => {
     first = null;
     $('#lock-title').textContent = 'Bienvenue';
-    $('#lock-sub').textContent = `Choisis un code à ${len} chiffres pour protéger ton coffre`;
+    $('#lock-sub').textContent = `Choisis un ${modeLabel(mode)} pour protéger ton coffre`;
+    $('#lock-strength').textContent = STRENGTH[mode];
+    $('#lock-strength').classList.remove('hidden');
     lenBox.classList.remove('hidden');
-    pad.setLength(len);
+    lenBox.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.len === mode));
+    entry = buildEntry({ padEl: $('#lock-pad'), dotsEl: $('#lock-dots'), formEl: $('#lock-pw'), mode, onDone });
+    activePad = entry;
   };
-  const pad = buildPad($('#lock-pad'), $('#lock-dots'), {
-    length: len,
-    onDone: async (pin) => {
-      if (!first) {
-        first = pin;
-        $('#lock-sub').textContent = 'Retape le même code pour confirmer';
-        $('#lock-msg').textContent = '';
-        lenBox.classList.add('hidden');
-        return;
-      }
-      if (pin !== first) { pad.error(); $('#lock-msg').textContent = 'Les deux codes sont différents, recommence'; start(); return; }
-      pad.locked = true;
-      $('#lock-sub').textContent = 'Création du coffre…';
-      await store.createPin(pin);
-      PREF.len = len;
-      pad.locked = false;
-      navigator.storage?.persist?.();
-      enterVault();
-      toast('Coffre créé. Ne perds pas ton code : il est impossible de le récupérer.');
-    },
-  });
-  activePad = pad;
-  lenBox.querySelectorAll('button').forEach((b) => {
-    b.classList.toggle('on', +b.dataset.len === len);
-    b.onclick = () => { len = +b.dataset.len; lenBox.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); start(); };
-  });
+  const onDone = async (pin) => {
+    if (!first) {
+      if (mode === 'pw' && pin.length < 6) { entry.error(); $('#lock-msg').textContent = 'Au moins 6 caractères'; entry.focus(); return; }
+      first = pin;
+      $('#lock-sub').textContent = `Retape le même ${mode === 'pw' ? 'mot de passe' : 'code'} pour confirmer`;
+      $('#lock-msg').textContent = '';
+      lenBox.classList.add('hidden');
+      $('#lock-strength').classList.add('hidden');
+      entry.focus();
+      return;
+    }
+    if (pin !== first) { entry.error(); start(); $('#lock-msg').textContent = 'Les deux ne sont pas identiques, recommence'; return; }
+    entry.locked = true;
+    $('#lock-sub').textContent = 'Création du coffre…';
+    await store.createPin(pin);
+    PREF.mode = mode;
+    entry.locked = false;
+    FAILS.n = 0; FAILS.until = 0;
+    enterVault();
+    toast('Coffre créé. Sans ton code, personne ne peut l’ouvrir : ne l’oublie pas.');
+  };
+  lenBox.querySelectorAll('button').forEach((b) => { b.onclick = () => { mode = b.dataset.len; $('#lock-msg').textContent = ''; start(); }; });
   start();
 }
 
 async function enterVault() {
   activePad = null;
   state.lastActive = Date.now();
+  protectStorage();
   show('gallery');
   await refresh();
+  await resume();
 }
 
-function lockNow() {
+// Demande au navigateur de ne jamais effacer les données du coffre.
+async function protectStorage() {
+  try { if (navigator.storage?.persist && !(await navigator.storage.persisted())) await navigator.storage.persist(); } catch { /* rien */ }
+}
+
+async function lockNow() {
   if (!store.isUnlocked()) return;
+  await saveDraft(true);
+  saveResume();
   closeEditor();
   closeViewer(true);
   store.lock();
   for (const u of state.thumbs.values()) URL.revokeObjectURL(u);
   state.thumbs.clear();
-  state.items = [];
+  state.items = []; state.albums = [];
   setSelecting(false);
   $('#grid').innerHTML = '';
   $('#sheet').classList.add('hidden');
@@ -243,15 +303,23 @@ function lockNow() {
   showLock();
 }
 
-// Verrouillage quand on quitte l'appli ou après un moment sans rien toucher.
+// ---------- Verrouillage automatique ----------
 document.addEventListener('visibilitychange', () => {
+  if (!store.isUnlocked()) return;
   if (document.hidden) {
-    if (store.isUnlocked() && !state.suspendLock) $('#privacy').classList.remove('hidden');
-    if (store.isUnlocked() && !state.suspendLock && !state.busy) lockNow();
-  } else if (!state.suspendLock) {
+    saveResume();
+    saveDraft();
+    if (state.suspendLock) return;
+    $('#privacy').classList.remove('hidden'); // masque le contenu dans la liste des applis
+    state.hiddenAt = Date.now();
+    if (PREF.grace === 0 && !state.busy) lockNow();
+  } else {
+    if (!state.suspendLock && state.hiddenAt && Date.now() - state.hiddenAt > PREF.grace * 1000 && !state.busy) lockNow();
+    state.hiddenAt = 0;
     $('#privacy').classList.add('hidden');
   }
 });
+addEventListener('pagehide', () => { saveResume(); });
 ['pointerdown', 'keydown', 'wheel', 'touchmove'].forEach((ev) => addEventListener(ev, () => { state.lastActive = Date.now(); }, { passive: true }));
 setInterval(() => {
   if (!store.isUnlocked() || state.busy || state.suspendLock || editorBusy()) return;
@@ -261,6 +329,11 @@ setInterval(() => {
 }, 10000);
 
 // Pendant un choix de fichier ou un partage, le téléphone peut masquer la page : on ne verrouille pas.
+function holdLock() {
+  state.suspendLock++;
+  const release = () => { window.removeEventListener('focus', release); setTimeout(() => { if (state.suspendLock) state.suspendLock--; $('#privacy').classList.add('hidden'); }, 1500); };
+  window.addEventListener('focus', release);
+}
 async function withoutAutoLock(fn) {
   state.suspendLock++;
   try { return await fn(); } finally {
@@ -268,41 +341,129 @@ async function withoutAutoLock(fn) {
   }
 }
 
-// ---------- Galerie ----------
-function visibleItems() {
-  return state.items.filter((it) =>
-    state.filter === 'all' ? true
-      : state.filter === 'fav' ? it.fav
-        : it.type.startsWith(state.filter));
+// ---------- Reprise : on retrouve tout comme on l'a laissé ----------
+function saveResume() {
+  if (!store.isUnlocked()) return;
+  const it = currentItem();
+  localStorage.setItem('cf-resume', JSON.stringify({
+    filter: state.filter, album: state.album,
+    view: $('#viewer').classList.contains('active') && it ? it.id : null,
+    scroll: $('#grid').scrollTop,
+  }));
+}
+async function saveDraft(force) {
+  if (!store.isUnlocked() || !editorOpen()) return;
+  const d = editorDraft();
+  const json = JSON.stringify(d);
+  if (!force && json === state.lastDraft) return;
+  state.lastDraft = json;
+  try { if (d) await store.putSecret('draft', d); } catch { /* rien */ }
+}
+async function clearDraft() {
+  state.lastDraft = null;
+  try { await store.delSecret('draft'); } catch { /* rien */ }
+}
+setInterval(() => saveDraft(), 3000);
+
+async function resume() {
+  let r = {};
+  try { r = JSON.parse(localStorage.getItem('cf-resume') || '{}'); } catch { /* rien */ }
+  if (r.album && state.albums.some((a) => a.id === r.album)) { state.filter = 'albums'; state.album = r.album; }
+  else if (['all', 'image', 'video', 'fav', 'albums'].includes(r.filter)) state.filter = r.filter;
+  renderGrid();
+  $('#grid').scrollTop = r.scroll || 0;
+  const draft = await store.getSecret('draft');
+  if (draft && state.items.some((i) => i.id === draft.itemId)) {
+    state.lastDraft = JSON.stringify(draft);
+    const it = state.items.find((i) => i.id === draft.itemId);
+    await startEditor(it, draft);
+    toast('Retouche en cours retrouvée');
+    return;
+  }
+  if (r.view) {
+    const idx = visibleItems().findIndex((i) => i.id === r.view);
+    if (idx >= 0) openViewer(idx, { noFullscreen: true });
+  }
 }
 
-const fmtDur = (t) => { t = Math.round(t || 0); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
-
+// ---------- Données ----------
 async function refresh() {
-  state.items = await store.listItems();
+  [state.items, state.albums] = await Promise.all([store.listItems(), store.getAlbums()]);
+  if (state.album && !state.albums.some((a) => a.id === state.album)) state.album = null;
   renderGrid();
 }
 
-let thumbObserver;
-function renderGrid() {
-  const grid = $('#grid');
-  grid.innerHTML = '';
-  const list = visibleItems();
-  const nP = state.items.filter((i) => i.type.startsWith('image')).length;
-  const nV = state.items.length - nP;
-  $('#count').textContent = state.items.length ? `${nP} photo${nP > 1 ? 's' : ''} · ${nV} vidéo${nV > 1 ? 's' : ''}` : '';
-  const empty = !list.length;
-  $('#empty').classList.toggle('hidden', !empty);
-  if (empty) {
-    $('#empty-title').textContent = state.items.length ? 'Rien ici' : 'Ton coffre est vide';
-    $('#empty-sub').textContent = state.items.length
-      ? (state.filter === 'fav' ? 'Touche le cœur sur une photo ou une vidéo pour l’ajouter aux favoris.' : 'Aucun fichier de ce type.')
-      : 'Ajoute des photos et des vidéos avec le bouton +. Elles sont chiffrées avec ton code et restent sur ton appareil.';
+function visibleItems() {
+  if (state.pickFor) return state.items.filter((it) => !(it.albums || []).includes(state.pickFor));
+  if (state.album) return state.items.filter((it) => (it.albums || []).includes(state.album));
+  return state.items.filter((it) =>
+    state.filter === 'all' || state.filter === 'albums' ? true
+      : state.filter === 'fav' ? it.fav
+        : it.type.startsWith(state.filter));
+}
+const albumItems = (id) => state.items.filter((it) => (it.albums || []).includes(id));
+const albumName = (id) => state.albums.find((a) => a.id === id)?.name || 'Album';
+
+async function setMeta(it) {
+  const { id, ...meta } = it;
+  await store.updateMeta(id, meta);
+}
+
+// ---------- Galerie ----------
+const fmtDur = (t) => { t = Math.round(t || 0); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+const fmtSize = (b) => !b ? '' : b > 1e9 ? (b / 1e9).toFixed(1) + ' Go' : b > 1e6 ? (b / 1e6).toFixed(1) + ' Mo' : Math.round(b / 1e3) + ' ko';
+const HEART = '<svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9.2-9A5 5 0 0 1 12 6a5 5 0 0 1 9.2 5C19 15.6 12 20 12 20Z"/></svg>';
+
+function header() {
+  const inAlbum = !!state.album, picking = !!state.pickFor;
+  const albumList = state.filter === 'albums' && !inAlbum && !picking;
+  $('#btn-back').classList.toggle('hidden', !inAlbum && !picking);
+  $('#btn-album-menu').classList.toggle('hidden', !inAlbum || picking);
+  $('#btn-settings').classList.toggle('hidden', inAlbum || picking);
+  $('#btn-select').classList.toggle('hidden', albumList || picking);
+  $('#filters').classList.toggle('hidden', inAlbum || picking);
+  $('#fab').classList.toggle('hidden', picking);
+  $('#filters').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.f === state.filter));
+  if (picking) {
+    $('#g-title').textContent = 'Ajouter';
+    $('#count').textContent = `dans « ${albumName(state.pickFor)} »`;
+  } else if (inAlbum) {
+    const l = albumItems(state.album);
+    $('#g-title').textContent = albumName(state.album);
+    $('#count').textContent = l.length ? plural(l.length, 'élément') : '';
+  } else {
+    $('#g-title').textContent = 'Coffre';
+    const nP = state.items.filter((i) => i.type.startsWith('image')).length;
+    const nV = state.items.length - nP;
+    $('#count').textContent = albumList ? plural(state.albums.length, 'album')
+      : state.items.length ? `${plural(nP, 'photo')} · ${plural(nV, 'vidéo')}` : '';
   }
+}
+
+let thumbObserver;
+function observeThumbs() {
   thumbObserver?.disconnect();
   thumbObserver = new IntersectionObserver((entries) => {
     for (const e of entries) if (e.isIntersecting) { thumbObserver.unobserve(e.target); loadThumb(e.target); }
-  }, { root: grid, rootMargin: '400px' });
+  }, { root: $('#grid'), rootMargin: '400px' });
+}
+
+function renderGrid() {
+  header();
+  const grid = $('#grid');
+  grid.innerHTML = '';
+  observeThumbs();
+  if (state.filter === 'albums' && !state.album && !state.pickFor) return renderAlbums();
+  grid.classList.remove('albums');
+  const list = visibleItems();
+  $('#empty').classList.toggle('hidden', list.length > 0);
+  if (!list.length) {
+    let t = 'Ton coffre est vide', s = 'Ajoute des photos et des vidéos avec le bouton +. Elles sont chiffrées avec ton code et restent sur ton appareil.';
+    if (state.pickFor) { t = 'Tout est déjà dans cet album'; s = ''; }
+    else if (state.album) { t = 'Album vide'; s = 'Touche + pour y ajouter des photos et des vidéos.'; }
+    else if (state.items.length) { t = 'Rien ici'; s = state.filter === 'fav' ? 'Touche le cœur sur une photo ou une vidéo pour l’ajouter aux favoris.' : 'Aucun fichier de ce type.'; }
+    $('#empty-title').textContent = t; $('#empty-sub').textContent = s;
+  }
   const frag = document.createDocumentFragment();
   list.forEach((it, idx) => {
     const t = document.createElement('div');
@@ -310,11 +471,8 @@ function renderGrid() {
     t.dataset.id = it.id;
     t.innerHTML = '<img alt="" draggable="false"><span class="check"></span>';
     if (it.type.startsWith('video')) t.insertAdjacentHTML('beforeend', `<span class="badge"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8Z"/></svg>${fmtDur(it.duration)}</span>`);
-    if (it.fav) t.insertAdjacentHTML('beforeend', '<span class="fav"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9.2-9A5 5 0 0 1 12 6a5 5 0 0 1 9.2 5C19 15.6 12 20 12 20Z"/></svg></span>');
-    t.onclick = () => {
-      if (state.selecting) toggleSel(it.id, t);
-      else openViewer(idx);
-    };
+    if (it.fav) t.insertAdjacentHTML('beforeend', `<span class="fav">${HEART}</span>`);
+    t.onclick = () => { if (state.selecting) toggleSel(it.id, t); else openViewer(idx); };
     let press;
     t.onpointerdown = () => { press = setTimeout(() => { if (!state.selecting) { setSelecting(true); toggleSel(it.id, t); } }, 550); };
     t.onpointerup = t.onpointerleave = t.onpointercancel = () => clearTimeout(press);
@@ -325,8 +483,32 @@ function renderGrid() {
   grid.appendChild(frag);
 }
 
-async function loadThumb(tile) {
-  const id = tile.dataset.id;
+function renderAlbums() {
+  const grid = $('#grid');
+  grid.classList.add('albums');
+  $('#empty').classList.add('hidden');
+  const frag = document.createDocumentFragment();
+  const nw = document.createElement('button');
+  nw.className = 'album-card new';
+  nw.innerHTML = '<div class="cover"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div><strong>Nouvel album</strong>';
+  nw.onclick = () => newAlbum();
+  frag.appendChild(nw);
+  for (const a of state.albums) {
+    const items = albumItems(a.id);
+    const c = document.createElement('button');
+    c.className = 'album-card';
+    c.innerHTML = '<div class="cover"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg></div><strong></strong><span></span>';
+    c.querySelector('strong').textContent = a.name;
+    c.querySelector('span').textContent = plural(items.length, 'élément');
+    c.onclick = () => openAlbum(a.id);
+    if (items[0]) { c.dataset.id = items[0].id; c.dataset.cover = '1'; thumbObserver.observe(c); }
+    frag.appendChild(c);
+  }
+  grid.appendChild(frag);
+}
+
+async function loadThumb(el) {
+  const id = el.dataset.id;
   let url = state.thumbs.get(id);
   if (!url) {
     try {
@@ -336,7 +518,8 @@ async function loadThumb(tile) {
       state.thumbs.set(id, url);
     } catch { return; }
   }
-  const img = tile.querySelector('img');
+  if (el.dataset.cover) { const cv = el.querySelector('.cover'); cv.innerHTML = ''; const im = new Image(); im.src = url; im.alt = ''; cv.appendChild(im); return; }
+  const img = el.querySelector('img');
   img.onload = () => img.classList.add('ok');
   img.src = url;
 }
@@ -347,6 +530,11 @@ function setSelecting(on) {
   $('#gallery').classList.toggle('selecting', on);
   $('#selbar').classList.toggle('hidden', !on);
   $('#btn-select').textContent = on ? 'OK' : 'Choisir';
+  const pick = !!state.pickFor;
+  $('#sel-add').classList.toggle('hidden', !pick);
+  $('#sel-cancel').classList.toggle('hidden', pick);
+  for (const id of ['#sel-album', '#sel-share', '#sel-delete']) $(id).classList.toggle('hidden', pick);
+  $('#sel-remove').classList.toggle('hidden', pick || !state.album);
   document.querySelectorAll('.tile.sel').forEach((t) => t.classList.remove('sel'));
   updateSelCount();
 }
@@ -362,16 +550,21 @@ function updateSelCount() {
 
 $('#filters').onclick = (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  state.filter = b.dataset.f;
-  $('#filters').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-  renderGrid();
+  if (state.selecting) setSelecting(false);
+  state.filter = b.dataset.f; state.album = null;
+  renderGrid(); $('#grid').scrollTop = 0; saveResume();
 };
 $('#btn-select').onclick = () => setSelecting(!state.selecting);
 $('#sel-cancel').onclick = () => setSelecting(false);
 $('#btn-lock').onclick = () => lockNow();
+$('#btn-back').onclick = () => {
+  if (state.pickFor) { endPick(); return; }
+  if (state.selecting) setSelecting(false);
+  state.album = null; state.filter = 'albums'; renderGrid(); saveResume();
+};
 $('#sel-delete').onclick = async () => {
   const ids = [...state.sel]; if (!ids.length) return;
-  if (!(await confirmBox(`Supprimer ${ids.length} élément${ids.length > 1 ? 's' : ''} définitivement ?`, 'Supprimer'))) return;
+  if (!(await confirmBox(`Supprimer ${plural(ids.length, 'élément')} définitivement ?`, 'Supprimer'))) return;
   await removeItems(ids);
   setSelecting(false);
 };
@@ -379,6 +572,25 @@ $('#sel-share').onclick = async () => {
   const ids = [...state.sel]; if (!ids.length) return;
   await exportItems(state.items.filter((i) => ids.includes(i.id)));
 };
+$('#sel-album').onclick = async () => {
+  const ids = [...state.sel]; if (!ids.length) return;
+  const albumId = await pickAlbum('Ajouter à un album');
+  if (!albumId) return;
+  await addToAlbum(ids, albumId);
+  setSelecting(false);
+};
+$('#sel-remove').onclick = async () => {
+  const ids = [...state.sel]; if (!ids.length || !state.album) return;
+  for (const it of state.items.filter((i) => ids.includes(i.id))) { it.albums = (it.albums || []).filter((a) => a !== state.album); await setMeta(it); }
+  setSelecting(false); renderGrid();
+  toast(`${plural(ids.length, 'élément')} retiré${ids.length > 1 ? 's' : ''} de l’album (toujours dans le coffre)`);
+};
+$('#sel-add').onclick = async () => {
+  const ids = [...state.sel], target = state.pickFor;
+  endPick();
+  if (ids.length) await addToAlbum(ids, target);
+};
+$('#grid').addEventListener('scroll', () => { clearTimeout(state.scrollT); state.scrollT = setTimeout(saveResume, 300); }, { passive: true });
 
 async function removeItems(ids) {
   await store.deleteItems(ids);
@@ -387,27 +599,93 @@ async function removeItems(ids) {
   toast(ids.length > 1 ? `${ids.length} éléments supprimés` : 'Supprimé');
 }
 
+// ---------- Albums ----------
+async function newAlbum() {
+  const name = await promptText('Nouvel album', '', 'Créer');
+  if (!name) return null;
+  const a = { id: crypto.randomUUID(), name, created: Date.now() };
+  state.albums = [a, ...state.albums];
+  await store.saveAlbums(state.albums);
+  if (state.filter === 'albums' && !state.album) renderGrid();
+  return a.id;
+}
+function openAlbum(id) {
+  state.album = id; state.filter = 'albums';
+  renderGrid(); $('#grid').scrollTop = 0; saveResume();
+}
+async function addToAlbum(ids, albumId) {
+  let n = 0;
+  for (const it of state.items.filter((i) => ids.includes(i.id))) {
+    const al = it.albums || [];
+    if (al.includes(albumId)) continue;
+    it.albums = [...al, albumId]; await setMeta(it); n++;
+  }
+  renderGrid();
+  toast(n ? `${plural(n, 'élément')} ajouté${n > 1 ? 's' : ''} à « ${albumName(albumId)} »` : 'Déjà dans cet album');
+}
+async function pickAlbum(title) {
+  const id = await openSheet((card, close) => {
+    heading(card, title);
+    const g = group(card);
+    const nw = row('Nouvel album…'); nw.style.color = 'var(--accent)';
+    nw.onclick = () => close('__new__');
+    g.appendChild(nw);
+    for (const a of state.albums) { const b = row(a.name, { value: String(albumItems(a.id).length) }); b.onclick = () => close(a.id); g.appendChild(b); }
+    const cancel = row('Annuler'); cancel.onclick = () => close(null); group(card).appendChild(cancel);
+  });
+  return id === '__new__' ? newAlbum() : id;
+}
+function startPick(albumId) {
+  state.pickFor = albumId;
+  renderGrid(); $('#grid').scrollTop = 0;
+  setSelecting(true);
+}
+function endPick() {
+  const back = state.pickFor;
+  state.pickFor = null;
+  setSelecting(false);
+  state.album = back; state.filter = 'albums';
+  renderGrid();
+}
+$('#btn-album-menu').onclick = async () => {
+  const id = state.album; if (!id) return;
+  const c = await choose(albumName(id), [['add', 'Ajouter depuis le coffre'], ['rename', "Renommer l'album"], ['delete', "Supprimer l'album", true]]);
+  if (c === 'add') startPick(id);
+  else if (c === 'rename') {
+    const name = await promptText("Renommer l'album", albumName(id), 'Renommer');
+    if (!name) return;
+    state.albums = state.albums.map((a) => (a.id === id ? { ...a, name } : a));
+    await store.saveAlbums(state.albums); header();
+  } else if (c === 'delete') {
+    if (!(await confirmBox(`Supprimer l'album « ${albumName(id)} » ? Les photos et vidéos restent dans le coffre.`, "Supprimer l'album"))) return;
+    for (const it of albumItems(id)) { it.albums = it.albums.filter((a) => a !== id); await setMeta(it); }
+    state.albums = state.albums.filter((a) => a.id !== id);
+    await store.saveAlbums(state.albums);
+    state.album = null; renderGrid(); saveResume();
+    toast('Album supprimé');
+  }
+};
+
 // ---------- Ajout de fichiers ----------
 function pickFiles(sel) {
   // appelé directement dans le geste de l'utilisateur (sinon le navigateur bloque l'ouverture)
-  state.suspendLock++;
+  holdLock();
   const input = $(sel);
   input.value = '';
   input.click();
-  // le compteur est rendu au retour sur la page (fichiers choisis ou annulation)
-  const release = () => { window.removeEventListener('focus', release); setTimeout(() => { if (state.suspendLock) state.suspendLock--; }, 1500); };
-  window.addEventListener('focus', release);
 }
-$('#fab').onclick = () => openSheet((card, close) => {
-  card.insertAdjacentHTML('beforeend', '<h3>Ajouter au coffre</h3>');
-  const g = document.createElement('div'); g.className = 'group';
-  const a = row('Choisir des photos et vidéos'); a.onclick = () => { close(); pickFiles('#file-pick'); };
-  const b = row('Prendre une photo ou une vidéo'); b.onclick = () => { close(); pickFiles('#file-camera'); };
-  g.append(a, b);
-  const c = document.createElement('div'); c.className = 'group';
-  const x = row('Annuler'); x.onclick = () => close(); c.appendChild(x);
-  card.append(g, c);
-});
+$('#fab').onclick = () => {
+  if (state.filter === 'albums' && !state.album) { newAlbum(); return; }
+  openSheet((card, close) => {
+    heading(card, state.album ? `Ajouter à « ${albumName(state.album)} »` : 'Ajouter au coffre');
+    const g = group(card);
+    const a = row('Choisir des photos et vidéos'); a.onclick = () => { close(); pickFiles('#file-pick'); };
+    const b = row('Prendre une photo ou une vidéo'); b.onclick = () => { close(); pickFiles('#file-camera'); };
+    g.append(a, b);
+    if (state.album) { const c = row('Ajouter depuis le coffre'); c.onclick = () => { close(); startPick(state.album); }; g.appendChild(c); }
+    const x = row('Annuler'); x.onclick = () => close(); group(card).appendChild(x);
+  });
+};
 for (const id of ['#file-pick', '#file-camera']) {
   $(id).onchange = async (e) => {
     const files = [...e.target.files];
@@ -417,6 +695,7 @@ for (const id of ['#file-pick', '#file-camera']) {
 
 async function importFiles(files) {
   let ok = 0, fail = 0;
+  const into = state.album;
   const media = files.filter((f) => /^(image|video)\//.test(f.type) || /\.(heic|heif|jpe?g|png|gif|webp|mp4|mov|m4v|webm)$/i.test(f.name));
   for (let i = 0; i < media.length; i++) {
     const f = media[i];
@@ -427,7 +706,7 @@ async function importFiles(files) {
       const buf = await f.arrayBuffer();
       await store.addItem({
         name: f.name, type, size: f.size, date: f.lastModified || Date.now(), added: Date.now() + i,
-        w: info.w, h: info.h, duration: info.duration || 0, fav: false,
+        w: info.w, h: info.h, duration: info.duration || 0, fav: false, albums: into ? [into] : [],
       }, buf, info.thumb);
       ok++;
     } catch (err) {
@@ -436,7 +715,7 @@ async function importFiles(files) {
   }
   busy(null);
   await refresh();
-  if (ok) toast(`${ok} élément${ok > 1 ? 's' : ''} ajouté${ok > 1 ? 's' : ''} et chiffré${ok > 1 ? 's' : ''}` + (fail ? ` · ${fail} échec${fail > 1 ? 's' : ''}` : ''));
+  if (ok) toast(`${plural(ok, 'élément')} ajouté${ok > 1 ? 's' : ''} et chiffré${ok > 1 ? 's' : ''}` + (fail ? ` · ${plural(fail, 'échec')}` : ''));
   else if (fail) toast("Impossible d'ajouter ces fichiers");
 }
 
@@ -456,8 +735,7 @@ async function makeThumb(blob, type) {
       const v = await loadVideo(url);
       const t = Math.min(1, (v.duration || 0) / 3);
       await new Promise((r) => { const to = setTimeout(r, 4000); v.onseeked = () => { clearTimeout(to); r(); }; v.currentTime = t; });
-      const thumb = await toJpeg(v, v.videoWidth, v.videoHeight);
-      const out = { w: v.videoWidth, h: v.videoHeight, duration: v.duration, thumb: await thumb };
+      const out = { w: v.videoWidth, h: v.videoHeight, duration: v.duration, thumb: await toJpeg(v, v.videoWidth, v.videoHeight) };
       v.removeAttribute('src'); v.load();
       return out;
     } catch {
@@ -468,7 +746,7 @@ async function makeThumb(blob, type) {
   try { bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' }); }
   catch {
     const url = URL.createObjectURL(blob);
-    try { bmp = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url; }); await bmp.decode?.(); }
+    try { bmp = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url; }); }
     catch { throw new Error('Format d’image non pris en charge'); }
     finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
   }
@@ -478,23 +756,44 @@ async function makeThumb(blob, type) {
   return { w, h, thumb };
 }
 
-// ---------- Visionneuse ----------
-async function openViewer(index) {
+// ---------- Visionneuse plein écran ----------
+const canFullscreen = () => !!(document.fullscreenEnabled && document.documentElement.requestFullscreen);
+function enterFullscreen() {
+  if (canFullscreen() && !document.fullscreenElement) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+}
+function exitFullscreen() { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
+
+let chromeTimer;
+function showChrome(on, autoHide) {
+  $('#viewer').classList.toggle('chrome-off', !on);
+  clearTimeout(chromeTimer);
+  if (on && autoHide) chromeTimer = setTimeout(() => { const v = $('#v-stage video'); if (v && !v.paused) showChrome(false); }, 3000);
+}
+
+async function openViewer(index, { noFullscreen = false } = {}) {
   const list = visibleItems();
   if (index < 0 || index >= list.length) return;
+  if (state.viewIndex === -1 && !noFullscreen) enterFullscreen(); // dans le geste de l'utilisateur
   state.viewIndex = index;
   const it = list[index];
   show('viewer');
-  $('#viewer').classList.remove('chrome-off');
+  saveResume();
+  const isVideo = it.type.startsWith('video');
+  $('#viewer').classList.toggle('fill', PREF.fill);
+  $('#v-fill').classList.toggle('on', PREF.fill);
+  $('#v-loop').classList.toggle('hidden', !isVideo);
+  $('#v-loop').classList.toggle('on', PREF.loop);
+  $('#v-vctrl').classList.toggle('hidden', !isVideo);
+  showChrome(true, isVideo);
   const stage = $('#v-stage');
   if (state.viewUrl) { URL.revokeObjectURL(state.viewUrl); state.viewUrl = null; }
   stage.innerHTML = '';
   const thumbUrl = state.thumbs.get(it.id);
-  if (thumbUrl && it.type.startsWith('image')) stage.innerHTML = `<img src="${thumbUrl}" alt="">`;
-  else stage.innerHTML = '<div class="spinner"></div>';
+  if (thumbUrl) stage.innerHTML = `<img src="${thumbUrl}" alt="">`;
+  stage.insertAdjacentHTML('beforeend', '<div class="spinner"></div>');
   const d = new Date(it.date || it.added);
   $('#v-date').textContent = d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
-  $('#v-info').textContent = [it.w && it.h ? `${it.w}×${it.h}` : '', fmtSize(it.size), it.type.startsWith('video') ? fmtDur(it.duration) : ''].filter(Boolean).join(' · ');
+  $('#v-info').textContent = [it.w && it.h ? `${it.w}×${it.h}` : '', fmtSize(it.size), isVideo ? fmtDur(it.duration) : ''].filter(Boolean).join(' · ');
   $('#v-fav').classList.toggle('on', !!it.fav);
   $('#v-prev').style.visibility = index > 0 ? '' : 'hidden';
   $('#v-next').style.visibility = index < list.length - 1 ? '' : 'hidden';
@@ -503,35 +802,102 @@ async function openViewer(index) {
   if (state.viewIndex !== index || !buf || !$('#viewer').classList.contains('active')) return;
   const url = URL.createObjectURL(new Blob([buf], { type: it.type }));
   state.viewUrl = url;
-  if (it.type.startsWith('video')) {
+  if (isVideo) {
     const v = document.createElement('video');
-    v.src = url; v.controls = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.autoplay = true;
+    v.playsInline = true; v.setAttribute('playsinline', ''); v.loop = PREF.loop; v.preload = 'auto';
+    v.src = url;
     stage.innerHTML = ''; stage.appendChild(v);
+    bindVideoControls(v);
+    v.play().catch(() => { v.muted = true; v.play().catch(() => {}); syncVideoUi(v); });
   } else {
     const img = new Image();
     img.alt = ''; img.src = url;
     img.onload = () => { if (state.viewUrl === url) { stage.innerHTML = ''; stage.appendChild(img); } };
   }
 }
+
+function syncVideoUi(v) {
+  const c = $('#v-vctrl');
+  c.classList.toggle('playing', !v.paused);
+  c.classList.toggle('muted', v.muted);
+  const d = isFinite(v.duration) ? v.duration : 0;
+  $('#vc-time').textContent = fmtDur(v.currentTime);
+  $('#vc-dur').textContent = fmtDur(d);
+  if (!state.seeking) $('#vc-seek').value = d ? (v.currentTime / d) * 1000 : 0;
+}
+function bindVideoControls(v) {
+  ['play', 'pause', 'timeupdate', 'loadedmetadata', 'volumechange'].forEach((ev) => v.addEventListener(ev, () => syncVideoUi(v)));
+  v.addEventListener('play', () => showChrome(!$('#viewer').classList.contains('chrome-off'), true));
+  v.addEventListener('pause', () => showChrome(true));
+  syncVideoUi(v);
+}
+$('#vc-play').onclick = () => { const v = $('#v-stage video'); if (!v) return; if (v.paused) v.play(); else v.pause(); };
+$('#vc-mute').onclick = () => { const v = $('#v-stage video'); if (v) v.muted = !v.muted; };
+$('#vc-seek').oninput = () => {
+  const v = $('#v-stage video'); if (!v || !isFinite(v.duration)) return;
+  state.seeking = true; v.currentTime = ($('#vc-seek').value / 1000) * v.duration;
+};
+$('#vc-seek').onchange = () => { state.seeking = false; };
+
 function closeViewer(silent) {
   const v = $('#v-stage video'); if (v) v.pause();
   $('#v-stage').innerHTML = '';
   if (state.viewUrl) { URL.revokeObjectURL(state.viewUrl); state.viewUrl = null; }
   state.viewIndex = -1;
-  if (!silent) show('gallery');
+  exitFullscreen();
+  if (!silent) { show('gallery'); saveResume(); }
 }
-const fmtSize = (b) => !b ? '' : b > 1e9 ? (b / 1e9).toFixed(1) + ' Go' : b > 1e6 ? (b / 1e6).toFixed(1) + ' Mo' : Math.round(b / 1e3) + ' ko';
-const currentItem = () => visibleItems()[state.viewIndex];
+const currentItem = () => (state.viewIndex >= 0 ? visibleItems()[state.viewIndex] : null);
 
 $('#v-back').onclick = () => closeViewer();
 $('#v-prev').onclick = () => openViewer(state.viewIndex - 1);
 $('#v-next').onclick = () => openViewer(state.viewIndex + 1);
+$('#v-fill').onclick = () => toggleFill();
+function toggleFill() {
+  PREF.fill = !PREF.fill;
+  $('#viewer').classList.toggle('fill', PREF.fill);
+  $('#v-fill').classList.toggle('on', PREF.fill);
+  enterFullscreen();
+}
+$('#v-loop').onclick = () => {
+  PREF.loop = !PREF.loop;
+  $('#v-loop').classList.toggle('on', PREF.loop);
+  const v = $('#v-stage video'); if (v) v.loop = PREF.loop;
+  toast(PREF.loop ? 'Lecture en boucle activée' : 'Lecture en boucle désactivée');
+};
 $('#v-fav').onclick = async () => {
   const it = currentItem(); if (!it) return;
   it.fav = !it.fav;
-  const { id, ...meta } = it;
-  await store.updateMeta(id, meta);
+  await setMeta(it);
   $('#v-fav').classList.toggle('on', it.fav);
+  renderGrid();
+};
+$('#v-album').onclick = async () => {
+  const it = currentItem(); if (!it) return;
+  await openSheet((card, close) => {
+    heading(card, 'Albums');
+    const g = group(card);
+    const nw = row('Nouvel album…'); nw.style.color = 'var(--accent)';
+    nw.onclick = async () => {
+      close();
+      const id = await newAlbum();
+      if (id) { it.albums = [...(it.albums || []), id]; await setMeta(it); toast(`Ajouté à « ${albumName(id)} »`); }
+    };
+    g.appendChild(nw);
+    for (const a of state.albums) {
+      const b = row(a.name);
+      const tick = document.createElement('span'); tick.className = 'tick' + ((it.albums || []).includes(a.id) ? ' on' : '');
+      b.appendChild(tick);
+      b.onclick = async () => {
+        const has = (it.albums || []).includes(a.id);
+        it.albums = has ? it.albums.filter((x) => x !== a.id) : [...(it.albums || []), a.id];
+        tick.classList.toggle('on', !has);
+        await setMeta(it);
+      };
+      g.appendChild(b);
+    }
+    const ok = row('Terminé'); ok.onclick = () => close(); group(card).appendChild(ok);
+  });
   renderGrid();
 };
 $('#v-delete').onclick = async () => {
@@ -543,8 +909,9 @@ $('#v-delete').onclick = async () => {
   if (!list.length) closeViewer(); else openViewer(Math.min(idx, list.length - 1));
 };
 $('#v-share').onclick = async () => { const it = currentItem(); if (it) await exportItems([it]); };
-$('#v-edit').onclick = async () => {
-  const it = currentItem(); if (!it) return;
+$('#v-edit').onclick = async () => { const it = currentItem(); if (it) await startEditor(it); };
+
+async function startEditor(it, draft = null) {
   busy('Ouverture…');
   try {
     const buf = await store.getData(it.id);
@@ -552,15 +919,16 @@ $('#v-edit').onclick = async () => {
     closeViewer(true);
     show('editor');
     await openEditor({
-      item: it, blob, ui,
+      item: it, blob, ui, draft,
       onSave: async (res) => saveEdit(it, res),
-      onClose: () => { show('gallery'); },
+      onClose: () => { clearDraft(); show('gallery'); saveResume(); },
     });
   } catch (err) {
     toast(err.message || "Impossible d'ouvrir l'éditeur");
+    clearDraft();
     show('gallery');
   } finally { busy(null); }
-};
+}
 
 async function saveEdit(orig, res) {
   busy('Chiffrement…');
@@ -580,22 +948,32 @@ async function saveEdit(orig, res) {
     meta.added = Date.now(); meta.date = Date.now(); meta.fav = false;
     await store.addItem(meta, buf, info.thumb);
   }
+  await clearDraft();
   await refresh();
   toast(res.mode === 'replace' ? 'Modifications enregistrées' : 'Copie enregistrée');
 }
 
-// Balayage gauche / droite et affichage plein écran
+// Gestes : balayer pour changer, glisser vers le bas pour fermer, toucher pour masquer les boutons,
+// double-toucher pour remplir l'écran.
 (() => {
   const st = $('#v-stage');
-  let x0 = null, y0 = 0, t0 = 0;
-  st.addEventListener('pointerdown', (e) => { if (e.target.tagName === 'VIDEO') return; x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); });
+  let x0 = null, y0 = 0, t0 = 0, lastTap = 0, tapTimer;
+  st.addEventListener('pointerdown', (e) => { x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); });
   st.addEventListener('pointerup', (e) => {
     if (x0 == null) return;
     const dx = e.clientX - x0, dy = e.clientY - y0;
     x0 = null;
     if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) openViewer(state.viewIndex + (dx < 0 ? 1 : -1));
     else if (dy > 90 && Math.abs(dy) > Math.abs(dx)) closeViewer();
-    else if (Math.abs(dx) < 8 && Math.abs(dy) < 8 && Date.now() - t0 < 300) $('#viewer').classList.toggle('chrome-off');
+    else if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && Date.now() - t0 < 300) {
+      const now = Date.now();
+      if (now - lastTap < 300) { clearTimeout(tapTimer); lastTap = 0; toggleFill(); return; }
+      lastTap = now;
+      tapTimer = setTimeout(() => {
+        const off = $('#viewer').classList.contains('chrome-off');
+        showChrome(off, true);
+      }, 280);
+    }
   });
 })();
 
@@ -629,24 +1007,41 @@ function downloadFiles(files) {
 // ---------- Réglages ----------
 $('#btn-settings').onclick = () => settings();
 
+function seg(label, values, current, onPick) {
+  const r = document.createElement('div'); r.className = 'row';
+  r.innerHTML = '<span class="lbl"></span><div class="seg"></div>';
+  r.querySelector('.lbl').textContent = label;
+  for (const [v, txt] of values) {
+    const b = document.createElement('button'); b.textContent = txt; b.className = current === v ? 'on' : '';
+    b.onclick = () => { onPick(v); r.querySelectorAll('.seg button').forEach((x) => x.classList.toggle('on', x === b)); };
+    r.querySelector('.seg').appendChild(b);
+  }
+  return r;
+}
+function toggleRow(label, on, onChange) {
+  const b = row(label);
+  const sw = document.createElement('span'); sw.className = 'switch' + (on ? ' on' : '');
+  b.appendChild(sw);
+  b.onclick = async () => { const v = await onChange(!sw.classList.contains('on')); sw.classList.toggle('on', v); };
+  return b;
+}
+
 async function settings() {
   const est = await navigator.storage?.estimate?.().catch(() => null);
+  const persisted = await navigator.storage?.persisted?.().catch(() => false);
   const total = state.items.reduce((s, i) => s + (i.size || 0), 0);
   const choice = await openSheet((card, close) => {
-    const h = document.createElement('h3'); h.textContent = 'Réglages';
-    card.appendChild(h);
-    const sec = (title) => { const t = document.createElement('div'); t.className = 'grp-title'; t.textContent = title; const g = document.createElement('div'); g.className = 'group'; card.append(t, g); return g; };
+    heading(card, 'Réglages');
+    const sec = (title) => { const t = document.createElement('div'); t.className = 'grp-title'; t.textContent = title; card.appendChild(t); return group(card); };
 
     const g1 = sec('Sécurité');
-    const b1 = row('Changer le code'); b1.onclick = () => close('pin'); g1.appendChild(b1);
-    const idle = document.createElement('div'); idle.className = 'row';
-    idle.innerHTML = '<span class="lbl">Verrouiller après</span><div class="seg"></div>';
-    for (const m of [1, 3, 5, 10]) {
-      const b = document.createElement('button'); b.textContent = m + ' min'; b.className = PREF.idle === m ? 'on' : '';
-      b.onclick = () => { PREF.idle = m; idle.querySelectorAll('.seg button').forEach((x) => x.classList.toggle('on', x === b)); };
-      idle.querySelector('.seg').appendChild(b);
-    }
-    g1.appendChild(idle);
+    const b1 = row(PREF.mode === 'pw' ? 'Changer le mot de passe' : 'Changer le code', { value: modeLabel(PREF.mode) }); b1.onclick = () => close('pin'); g1.appendChild(b1);
+    g1.appendChild(seg('Quand je quitte l’appli', [[0, 'Verrouiller'], [30, '30 s'], [120, '2 min']], PREF.grace, (v) => { PREF.grace = v; }));
+    g1.appendChild(seg('Sans activité', [[1, '1 min'], [3, '3 min'], [5, '5 min'], [10, '10 min']], PREF.idle, (v) => { PREF.idle = v; }));
+    g1.appendChild(toggleRow('Effacer tout après 10 codes faux', PREF.wipe, async (v) => {
+      if (v && !(await confirmBox('Si quelqu’un se trompe 10 fois de code, tout le coffre sera effacé définitivement. Activer ?', 'Activer', false))) return false;
+      PREF.wipe = v; return v;
+    }));
     const b2 = row('Verrouiller maintenant'); b2.onclick = () => close('lock'); g1.appendChild(b2);
 
     const g2 = sec('Sauvegarde');
@@ -656,9 +1051,10 @@ async function settings() {
     const g3 = sec('Stockage');
     g3.appendChild(Object.assign(row('Dans le coffre', { value: fmtSize(total) || '0 ko' }), { disabled: true }));
     if (est?.quota) g3.appendChild(Object.assign(row('Place disponible', { value: fmtSize(est.quota - est.usage) }), { disabled: true }));
+    g3.appendChild(Object.assign(row('Stockage protégé', { value: persisted ? 'Oui' : 'Non (installe l’appli)' }), { disabled: true }));
     const b5 = row('Tout effacer', { danger: true }); b5.onclick = () => close('wipe'); g3.appendChild(b5);
     const note = document.createElement('p'); note.className = 'note';
-    note.textContent = 'Tout est chiffré (AES-256) avec ton code et reste sur cet appareil. Si tu oublies ton code, personne ne peut récupérer les fichiers. Pense à exporter une sauvegarde de temps en temps.';
+    note.textContent = 'Tout est chiffré (AES-256, clé dérivée de ton code par Argon2id) et reste sur cet appareil. Il n’y a aucun serveur : sans ton code, personne ne peut voir tes fichiers, pas même le créateur de l’appli. Si tu l’oublies, rien ne peut être récupéré. Exporte une sauvegarde de temps en temps.';
     card.appendChild(note);
   });
   if (choice === 'pin') changePinFlow();
@@ -668,20 +1064,24 @@ async function settings() {
 }
 
 async function changePinFlow() {
-  const old = await askPin('Code actuel', 'Entre ton code actuel');
+  const old = await askPin('Code actuel', PREF.mode === 'pw' ? 'Entre ton mot de passe actuel' : 'Entre ton code actuel');
   if (old == null) return;
-  if (!(await store.checkPin(old))) { toast('Code incorrect'); return; }
-  const len = await choose('Longueur du nouveau code', [['4', '4 chiffres'], ['6', '6 chiffres']]);
-  if (!len) return;
-  const a = await askPin('Nouveau code', `Choisis un code à ${len} chiffres`, { length: +len });
+  busy('Vérification…');
+  const valid = await store.checkPin(old);
+  busy(null);
+  if (!valid) { toast('Code incorrect'); return; }
+  const mode = await choose('Nouveau code', [['4', '4 chiffres'], ['6', '6 chiffres'], ['8', '8 chiffres (recommandé)'], ['pw', 'Mot de passe (le plus sûr)']]);
+  if (!mode) return;
+  const a = await askPin('Nouveau', `Choisis un ${modeLabel(mode)}`, { mode });
   if (a == null) return;
-  const b = await askPin('Confirme', 'Retape le nouveau code', { length: +len });
+  if (mode === 'pw' && a.length < 6) { toast('Au moins 6 caractères'); return; }
+  const b = await askPin('Confirme', 'Retape-le', { mode });
   if (b == null) return;
-  if (a !== b) { toast('Les deux codes sont différents'); return; }
+  if (a !== b) { toast('Les deux ne sont pas identiques'); return; }
   busy('Changement du code…');
   const ok = await store.changePin(old, a);
   busy(null);
-  if (ok) { PREF.len = +len; toast('Code modifié'); } else toast('Échec du changement de code');
+  if (ok) { PREF.mode = mode; toast('Code modifié'); } else toast('Échec du changement de code');
 }
 
 async function backupFlow() {
@@ -702,33 +1102,38 @@ async function backupFlow() {
 function restoreFlow() {
   const input = document.createElement('input');
   input.type = 'file';
-  state.suspendLock++;
-  const release = () => { window.removeEventListener('focus', release); setTimeout(() => { if (state.suspendLock) state.suspendLock--; }, 1500); };
-  window.addEventListener('focus', release);
+  holdLock();
   input.onchange = async () => {
     const f = input.files[0]; if (!f) return;
-    const pin = await askPin('Code de la sauvegarde', 'Entre le code utilisé quand la sauvegarde a été faite', { free: true });
+    const mode = await choose('La sauvegarde est protégée par…', [['4', 'Un code à 4 chiffres'], ['6', 'Un code à 6 chiffres'], ['8', 'Un code à 8 chiffres'], ['pw', 'Un mot de passe']]);
+    if (!mode) return;
+    const pin = await askPin('Code de la sauvegarde', 'Celui utilisé quand la sauvegarde a été faite', { mode });
     if (pin == null) return;
     busy('Restauration…', 0);
     try {
       const n = await store.importBackup(f, pin, (p, t) => busy('Restauration…', p / t));
       busy(null);
       await refresh();
-      toast(n ? `${n} élément${n > 1 ? 's' : ''} restauré${n > 1 ? 's' : ''}` : 'Rien de nouveau dans cette sauvegarde');
+      toast(n ? `${plural(n, 'élément')} restauré${n > 1 ? 's' : ''}` : 'Rien de nouveau dans cette sauvegarde');
     } catch (err) { busy(null); toast(err.message || 'Échec de la restauration'); }
   };
   input.click();
 }
 
 async function wipeFlow() {
-  if (!(await confirmBox('Effacer TOUT le coffre ? Les photos, les vidéos et le code seront supprimés.', 'Tout effacer'))) return;
+  if (!(await confirmBox('Effacer TOUT le coffre ? Les photos, les vidéos, les albums et le code seront supprimés.', 'Tout effacer'))) return;
   const pin = await askPin('Confirme avec ton code', 'Cette action est définitive');
   if (pin == null) return;
-  if (!(await store.checkPin(pin))) { toast('Code incorrect'); return; }
+  busy('Vérification…');
+  const valid = await store.checkPin(pin);
+  busy(null);
+  if (!valid) { toast('Code incorrect'); return; }
+  closeViewer(true);
   await store.wipeAll();
   for (const u of state.thumbs.values()) URL.revokeObjectURL(u);
   state.thumbs.clear();
-  localStorage.removeItem('cf-len');
+  ['cf-len', 'cf-resume'].forEach((k) => localStorage.removeItem(k));
+  state.filter = 'all'; state.album = null; state.pickFor = null;
   toast('Coffre effacé');
   showLock();
 }
@@ -737,7 +1142,7 @@ async function wipeFlow() {
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-if (!window.crypto?.subtle || !window.indexedDB) {
+if (!window.crypto?.subtle || !window.indexedDB || !self.hashwasm) {
   document.body.innerHTML = '<p style="padding:40px;text-align:center">Ce navigateur ne permet pas le chiffrement. Ouvre l’appli en https avec Safari, Chrome ou Firefox à jour.</p>';
 } else {
   showLock();

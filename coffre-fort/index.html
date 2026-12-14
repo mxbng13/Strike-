@@ -27,18 +27,22 @@
       <div id="lock-dots" class="dots"></div>
       <p id="lock-msg" class="msg"></p>
       <div id="lock-pad" class="pad"></div>
+      <form id="lock-pw" class="pw-form hidden" autocomplete="off"><input type="password" placeholder="Mot de passe" autocomplete="off" autocapitalize="off" spellcheck="false" /><button type="submit">Valider</button></form>
       <div id="lock-len" class="len-choice hidden">
-        <button data-len="4">4 chiffres</button><button data-len="6" class="on">6 chiffres</button>
+        <button data-len="4">4 chiffres</button><button data-len="6" class="on">6 chiffres</button><button data-len="8">8 chiffres</button><button data-len="pw">Mot de passe</button>
       </div>
+      <p id="lock-strength" class="strength hidden"></p>
     </div>
   </section>
 
   <!-- Galerie -->
   <section id="gallery" class="screen">
     <header class="topbar">
-      <div class="title-block"><h2>Coffre</h2><span id="count"></span></div>
+      <button id="btn-back" class="icon hidden" aria-label="Retour aux albums"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+      <div class="title-block grow"><h2 id="g-title">Coffre</h2><span id="count"></span></div>
       <div class="actions">
         <button id="btn-select" class="txt">Choisir</button>
+        <button id="btn-album-menu" class="icon hidden" aria-label="Options de l'album"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button>
         <button id="btn-settings" class="icon" aria-label="Réglages"><svg viewBox="0 0 24 24"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></button>
         <button id="btn-lock" class="icon" aria-label="Verrouiller"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></button>
       </div>
@@ -48,6 +52,7 @@
       <button data-f="image">Photos</button>
       <button data-f="video">Vidéos</button>
       <button data-f="fav">Favoris</button>
+      <button data-f="albums">Albums</button>
     </nav>
     <div id="grid" class="grid"></div>
     <div id="empty" class="empty hidden">
@@ -60,6 +65,9 @@
       <button id="sel-cancel" class="txt">Annuler</button>
       <span id="sel-count">0 sélectionné</span>
       <div class="actions">
+        <button id="sel-add" class="txt accent hidden">Ajouter</button>
+        <button id="sel-album" class="icon" aria-label="Ajouter à un album"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/><path d="M12 10v6M9 13h6"/></svg></button>
+        <button id="sel-remove" class="icon hidden" aria-label="Retirer de l'album"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/><path d="M9 13h6"/></svg></button>
         <button id="sel-share" class="icon" aria-label="Exporter"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg></button>
         <button id="sel-delete" class="icon danger" aria-label="Supprimer"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>
       </div>
@@ -73,13 +81,23 @@
     <header class="topbar overlay">
       <button id="v-back" class="icon" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
       <div class="title-block center"><strong id="v-date"></strong><span id="v-info"></span></div>
+      <button id="v-loop" class="icon" aria-label="Lecture en boucle"><svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg></button>
+      <button id="v-fill" class="icon" aria-label="Remplir l'écran"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       <button id="v-fav" class="icon" aria-label="Favori"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9.2-9A5 5 0 0 1 12 6a5 5 0 0 1 9.2 5C19 15.6 12 20 12 20Z"/></svg></button>
     </header>
     <div id="v-stage" class="v-stage"></div>
     <button id="v-prev" class="nav prev" aria-label="Précédent"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
     <button id="v-next" class="nav next" aria-label="Suivant"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+    <div id="v-vctrl" class="v-vctrl overlay hidden">
+      <button id="vc-play" class="icon" aria-label="Lecture"><svg viewBox="0 0 24 24" class="play"><path d="M7 4v16l13-8Z"/></svg><svg viewBox="0 0 24 24" class="pause"><path d="M7 4h3v16H7zM14 4h3v16h-3z"/></svg></button>
+      <span id="vc-time">0:00</span>
+      <input id="vc-seek" type="range" min="0" max="1000" value="0" />
+      <span id="vc-dur">0:00</span>
+      <button id="vc-mute" class="icon" aria-label="Son"><svg viewBox="0 0 24 24" class="on"><path d="M4 9v6h4l5 4V5L8 9H4Z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg><svg viewBox="0 0 24 24" class="off"><path d="M4 9v6h4l5 4V5L8 9H4Z"/><path d="m17 9 5 6M22 9l-5 6"/></svg></button>
+    </div>
     <footer class="v-bar overlay">
       <button id="v-share"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg><span>Exporter</span></button>
+      <button id="v-album"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg><span>Album</span></button>
       <button id="v-edit"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/></svg><span>Modifier</span></button>
       <button id="v-delete" class="danger"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg><span>Supprimer</span></button>
     </footer>
@@ -124,12 +142,14 @@
       <div id="pm-dots" class="dots"></div>
       <p id="pm-msg" class="msg"></p>
       <div id="pm-pad" class="pad"></div>
+      <form id="pm-pw" class="pw-form hidden" autocomplete="off"><input type="password" placeholder="Mot de passe" autocomplete="off" autocapitalize="off" spellcheck="false" /><button type="submit">Valider</button></form>
     </div>
   </div>
   <div id="busy" class="busy hidden"><div class="busy-card"><div class="spinner"></div><p id="busy-text">Patiente…</p><div class="bar"><i id="busy-bar"></i></div></div></div>
   <div id="toast" class="toast"></div>
   <div id="privacy" class="privacy hidden"></div>
 
+  <script src="js/vendor/argon2.min.js"></script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>
