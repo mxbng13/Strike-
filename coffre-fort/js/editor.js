@@ -445,21 +445,48 @@ function bindTimeline() {
   };
 }
 
-// Charge une vidéo et attend ses dimensions (corrige la durée « infinie » des WebM enregistrés).
+// Charge une vidéo et attend ses dimensions.
+// Sur iPhone, une vidéo absente de la page, ou jamais lancée, ne charge souvent rien :
+// on la place donc (invisible) dans la page, et on la lance un instant sans le son si elle tarde.
+function mediaBox() {
+  let box = document.getElementById('hidden-media');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'hidden-media';
+    box.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;overflow:hidden;opacity:0.01;pointer-events:none;z-index:-1';
+    document.body.appendChild(box);
+  }
+  return box;
+}
 export function loadVideo(url, { muted = true } = {}) {
   return new Promise((resolve, reject) => {
     const v = document.createElement('video');
-    v.playsInline = true; v.muted = muted; v.preload = 'auto';
-    v.setAttribute('playsinline', '');
-    const fail = () => reject(new Error('Vidéo illisible sur cet appareil'));
-    const timer = setTimeout(fail, 15000);
-    v.onerror = () => { clearTimeout(timer); fail(); };
-    v.onloadeddata = () => {
-      if (v.duration === Infinity || isNaN(v.duration)) {
-        v.ontimeupdate = () => { v.ontimeupdate = null; v.currentTime = 0; clearTimeout(timer); v.onseeked = () => { v.onseeked = null; resolve(v); }; };
-        v.currentTime = 1e101;
-      } else { clearTimeout(timer); resolve(v); }
+    v.playsInline = true; v.muted = true; v.preload = 'auto';
+    v.setAttribute('playsinline', ''); v.setAttribute('muted', '');
+    v.style.cssText = 'width:2px;height:2px';
+    // retiré de la page dès qu'on libère la vidéo (removeAttribute('src') + load())
+    v.addEventListener('emptied', () => { if (!v.getAttribute('src')) v.remove(); });
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return; settled = true;
+      clearTimeout(timer); clearTimeout(kick);
+      if (ok) { v.muted = muted; resolve(v); }
+      else { v.remove(); reject(new Error('Vidéo illisible sur cet appareil')); }
     };
+    const timer = setTimeout(() => finish(false), 20000);
+    // pas de nouvelles après 2,5 s : on la lance un instant (sans le son) pour forcer le chargement
+    const kick = setTimeout(() => { v.play().then(() => v.pause()).catch(() => {}); }, 2500);
+    v.onerror = () => finish(false);
+    const ready = () => {
+      if (settled || !v.videoWidth) return;
+      if (v.duration === Infinity || isNaN(v.duration)) {
+        v.ontimeupdate = () => { v.ontimeupdate = null; v.onseeked = () => { v.onseeked = null; finish(true); }; v.currentTime = 0; };
+        v.currentTime = 1e101;
+      } else finish(true);
+    };
+    v.onloadedmetadata = ready;
+    v.onloadeddata = ready;
+    mediaBox().appendChild(v);
     v.src = url;
   });
 }
