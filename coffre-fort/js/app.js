@@ -3,7 +3,7 @@ import { openEditor, closeEditor, editorBusy, editorDraft, editorOpen, loadVideo
 import { openWheel, closeWheel, wheelSpinning } from './wheel.js';
 
 // Doit être identique au numéro de version.json (les deux changent à chaque mise en ligne).
-const VERSION = '9';
+const VERSION = '10';
 
 const $ = (s) => document.querySelector(s);
 const show = (id) => document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
@@ -1438,7 +1438,7 @@ $('#install-banner').onclick = () => openSheet((card, close) => {
 
 function updateBackupBanner() {
   updateInstallBanner();
-  const due = store.isUnlocked() && backupDue();
+  const due = false; // bandeau de sauvegarde retiré à ta demande (le rappel reste réglable dans ⚙️)
   $('#backup-banner').classList.toggle('hidden', !due);
   if (!due) return;
   const n = state.items.filter((i) => (i.added || 0) > BACKUP.last).length;
