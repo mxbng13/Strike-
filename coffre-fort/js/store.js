@@ -5,7 +5,8 @@
 // Sans le code, personne (ni le développeur, ni un serveur, il n'y en a pas) ne peut rien lire.
 
 const DB_NAME = 'coffre-fort';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+const CHUNK = 4 * 1024 * 1024; // les fichiers sont chiffrés par morceaux de 4 Mo
 const ITERATIONS = 600000; // ancien format (PBKDF2), migré automatiquement
 const ARGON = { m: 65536, t: 3 }; // 64 Mo, 3 passes
 const enc = new TextEncoder();
@@ -27,6 +28,7 @@ export async function openDB() {
       if (!d.objectStoreNames.contains('config')) d.createObjectStore('config');
       if (!d.objectStoreNames.contains('items')) d.createObjectStore('items', { keyPath: 'id' });
       if (!d.objectStoreNames.contains('blobs')) d.createObjectStore('blobs', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('chunks')) d.createObjectStore('chunks'); // clé : "id:numéro"
     };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -141,10 +143,8 @@ export function lock() { dataKey = null; }
 export const isUnlocked = () => !!dataKey;
 
 export async function wipeAll() {
-  const t = tx(['config', 'items', 'blobs'], 'readwrite');
-  t.objectStore('config').clear();
-  t.objectStore('items').clear();
-  t.objectStore('blobs').clear();
+  const t = tx(['config', 'items', 'blobs', 'chunks'], 'readwrite');
+  for (const st of ['config', 'items', 'blobs', 'chunks']) t.objectStore(st).clear();
   await done(t);
   dataKey = null;
 }
@@ -181,13 +181,29 @@ export async function listItems() {
   return out;
 }
 
-export async function addItem(meta, dataBuf, thumbBuf, id = crypto.randomUUID()) {
+// Le fichier d'origine est gardé tel quel, octet pour octet (même qualité), chiffré par morceaux :
+// peu de mémoire utilisée, même pour une longue vidéo, et une progression visible.
+export async function addItem(meta, data, thumbBuf, id = crypto.randomUUID(), onProgress) {
+  const blob = data instanceof Blob ? data : new Blob([data]);
+  const n = Math.max(1, Math.ceil(blob.size / CHUNK));
+  const old = await get('blobs', id);
+  let next = blob.slice(0, CHUNK).arrayBuffer();
+  for (let i = 0; i < n; i++) {
+    const buf = await next;
+    if (i + 1 < n) next = blob.slice((i + 1) * CHUNK, (i + 2) * CHUNK).arrayBuffer(); // lecture du morceau suivant en parallèle
+    const e = await encrypt(buf);
+    const t = tx(['chunks'], 'readwrite');
+    t.objectStore('chunks').put({ iv: e.iv, data: e.data }, `${id}:${i}`);
+    await done(t);
+    onProgress?.(Math.min(blob.size, (i + 1) * CHUNK), blob.size);
+  }
   const m = await encJSON(meta);
   const th = thumbBuf ? await encrypt(thumbBuf) : null;
-  const b = await encrypt(dataBuf);
-  const t = tx(['items', 'blobs'], 'readwrite');
+  // l'élément n'apparaît qu'une fois tous les morceaux enregistrés
+  const t = tx(['items', 'blobs', 'chunks'], 'readwrite');
   t.objectStore('items').put({ id, iv: m.iv, meta: m.data, tiv: th?.iv || null, thumb: th?.data || null });
-  t.objectStore('blobs').put({ id, iv: b.iv, data: b.data });
+  t.objectStore('blobs').put({ id, chunks: n, size: blob.size });
+  for (let i = n; i < (old?.chunks || 0); i++) t.objectStore('chunks').delete(`${id}:${i}`);
   await done(t);
   return id;
 }
@@ -202,8 +218,8 @@ export async function updateMeta(id, meta) {
   await done(t);
 }
 
-export async function replaceItem(id, meta, dataBuf, thumbBuf) {
-  await addItem(meta, dataBuf, thumbBuf, id);
+export async function replaceItem(id, meta, data, thumbBuf) {
+  await addItem(meta, data, thumbBuf, id);
 }
 
 export async function getThumb(id) {
@@ -212,15 +228,37 @@ export async function getThumb(id) {
   return decrypt(r.tiv, r.thumb);
 }
 
+// Renvoie le fichier d'origine (Blob) déchiffré.
 export async function getData(id) {
   const r = await get('blobs', id);
   if (!r) return null;
-  return decrypt(r.iv, r.data);
+  if (!r.chunks) return new Blob([await decrypt(r.iv, r.data)]); // ancien format, un seul bloc
+  const parts = [];
+  for (let i = 0; i < r.chunks; i++) {
+    const c = await get('chunks', `${id}:${i}`);
+    parts.push(await decrypt(c.iv, c.data));
+  }
+  return new Blob(parts);
 }
 
 export async function deleteItems(ids) {
-  const t = tx(['items', 'blobs'], 'readwrite');
-  for (const id of ids) { t.objectStore('items').delete(id); t.objectStore('blobs').delete(id); }
+  const counts = await Promise.all(ids.map((id) => get('blobs', id).then((r) => r?.chunks || 0)));
+  const t = tx(['items', 'blobs', 'chunks'], 'readwrite');
+  ids.forEach((id, k) => {
+    t.objectStore('items').delete(id); t.objectStore('blobs').delete(id);
+    for (let i = 0; i < counts[k]; i++) t.objectStore('chunks').delete(`${id}:${i}`);
+  });
+  await done(t);
+}
+
+// Morceaux d'un ajout interrompu (appli fermée en plein ajout) : on fait le ménage.
+export async function cleanup() {
+  const keys = await req(tx(['chunks']).objectStore('chunks').getAllKeys());
+  const ids = new Set(await req(tx(['blobs']).objectStore('blobs').getAllKeys()));
+  const orphans = keys.filter((k) => !ids.has(String(k).split(':')[0]));
+  if (!orphans.length) return;
+  const t = tx(['chunks'], 'readwrite');
+  for (const k of orphans) t.objectStore('chunks').delete(k);
   await done(t);
 }
 
@@ -246,13 +284,17 @@ export async function exportBackup(onProgress) {
     const it = await get('items', id);
     const bl = await get('blobs', id);
     if (!it || !bl) continue;
+    const chunks = [];
+    if (!bl.chunks) chunks.push(bl);
+    else for (let k = 0; k < bl.chunks; k++) chunks.push(await get('chunks', `${id}:${k}`));
     const head = enc.encode(JSON.stringify({
-      id, iv: toB64(it.iv), tiv: it.tiv ? toB64(it.tiv) : null, biv: toB64(bl.iv),
-      metaLen: it.meta.byteLength, thumbLen: it.thumb ? it.thumb.byteLength : 0, dataLen: bl.data.byteLength,
+      id, iv: toB64(it.iv), tiv: it.tiv ? toB64(it.tiv) : null,
+      metaLen: it.meta.byteLength, thumbLen: it.thumb ? it.thumb.byteLength : 0,
+      chunks: chunks.map((c) => ({ iv: toB64(c.iv), len: c.data.byteLength })),
     }));
     parts.push(u32(head.length), head, it.meta);
     if (it.thumb) parts.push(it.thumb);
-    parts.push(bl.data);
+    for (const c of chunks) parts.push(c.data);
     onProgress?.(++i, ids.length);
   }
   return new Blob(parts, { type: 'application/octet-stream' });
@@ -283,12 +325,13 @@ export async function importBackup(file, pin, onProgress) {
     const e = JSON.parse(dec.decode(await readBuf(await readU32())));
     const meta = await readBuf(e.metaLen);
     const thumb = e.thumbLen ? await readBuf(e.thumbLen) : null;
-    const data = await readBuf(e.dataLen);
-    if (existing.has(e.id)) continue;
+    const list = e.chunks || [{ iv: e.biv, len: e.dataLen }]; // ancien format : un seul bloc
+    if (existing.has(e.id)) { pos += list.reduce((s, c) => s + c.len, 0); continue; }
+    const parts = [];
+    for (const c of list) parts.push(await decryptWith(key, fromB64(c.iv), await readBuf(c.len)));
     const m = JSON.parse(dec.decode(await decryptWith(key, fromB64(e.iv), meta)));
     const th = thumb ? await decryptWith(key, fromB64(e.tiv), thumb) : null;
-    const d = await decryptWith(key, fromB64(e.biv), data);
-    await addItem(m, d, th, e.id);
+    await addItem(m, new Blob(parts), th, e.id);
     added++;
     onProgress?.(pos, file.size);
   }

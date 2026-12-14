@@ -479,7 +479,7 @@ async function exportPhoto() {
   applyLook(ctx, ow, oh, S.look);
   drawStrokes(ctx, ow, oh, S.crop);
   const type = S.item.type === 'image/png' ? 'image/png' : 'image/jpeg';
-  const blob = await new Promise((r) => c.toBlob(r, type, 0.93));
+  const blob = await new Promise((r) => c.toBlob(r, type, 0.97));
   return { blob, type, w: ow, h: oh };
 }
 
@@ -496,7 +496,7 @@ async function exportVideo(progress) {
   S.video.pause();
   const [rw, rh] = oriented(S.sw, S.sh);
   let ow = S.crop.w * rw, oh = S.crop.h * rh;
-  const k = Math.min(1, 1280 / Math.max(ow, oh));
+  const k = Math.min(1, 1920 / Math.max(ow, oh)); // jusqu'à la Full HD
   ow = Math.max(2, Math.round(ow * k / 2) * 2); oh = Math.max(2, Math.round(oh * k / 2) * 2);
   const c = document.createElement('canvas');
   c.width = ow; c.height = oh;
@@ -513,7 +513,7 @@ async function exportVideo(progress) {
     src.connect(dest);
     dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
   }
-  const rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), videoBitsPerSecond: 6_000_000 });
+  const rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), videoBitsPerSecond: Math.round(Math.min(16e6, Math.max(4e6, ow * oh * 30 * 0.2))) });
   const chunks = [];
   rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
   const stopped = new Promise((r) => { rec.onstop = r; });

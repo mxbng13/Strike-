@@ -3,7 +3,7 @@ import { openEditor, closeEditor, editorBusy, editorDraft, editorOpen, loadVideo
 import { openWheel, closeWheel, wheelSpinning } from './wheel.js';
 
 // Doit être identique au numéro de version.json (les deux changent à chaque mise en ligne).
-const VERSION = '5';
+const VERSION = '6';
 
 const $ = (s) => document.querySelector(s);
 const show = (id) => document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
@@ -289,6 +289,7 @@ async function enterVault() {
   activePad = null;
   state.lastActive = Date.now();
   protectStorage();
+  store.cleanup().catch(() => {});
   show('gallery');
   await refresh();
   await resume();
@@ -758,35 +759,72 @@ $('#fab').onclick = () => {
 for (const id of ['#file-pick', '#file-camera']) {
   $(id).onchange = async (e) => {
     const files = [...e.target.files];
-    if (files.length) await importFiles(files);
+    if (files.length) await importFiles(files, { fromCamera: id === '#file-camera' });
   };
 }
 
-async function importFiles(files) {
-  let ok = 0, fail = 0;
+// Ajout : 2 fichiers à la fois, le fichier d'origine est gardé tel quel (aucune compression).
+async function importFiles(files, { fromCamera = false } = {}) {
+  let ok = 0, fail = 0, doneBytes = 0;
   const into = state.album;
   const media = files.filter((f) => /^(image|video)\//.test(f.type) || /\.(heic|heif|jpe?g|png|gif|webp|mp4|mov|m4v|webm)$/i.test(f.name));
-  for (let i = 0; i < media.length; i++) {
-    const f = media[i];
-    busy(`Ajout ${i + 1} / ${media.length}…`, i / media.length);
-    try {
-      const type = f.type || (/\.(mp4|mov|m4v|webm)$/i.test(f.name) ? 'video/mp4' : 'image/jpeg');
-      const info = await makeThumb(f, type);
-      const buf = await f.arrayBuffer();
-      await store.addItem({
-        name: f.name, type, size: f.size, date: f.lastModified || Date.now(), added: Date.now() + i,
-        w: info.w, h: info.h, duration: info.duration || 0, fav: false, albums: into ? [into] : [],
-      }, buf, info.thumb);
-      ok++;
-    } catch (err) {
-      console.error(err); fail++;
+  const total = media.reduce((s, f) => s + f.size, 0) || 1;
+  const live = new Map(); // octets en cours par fichier
+  const paint = () => {
+    const cur = doneBytes + [...live.values()].reduce((s, v) => s + v, 0);
+    busy(`Ajout ${Math.min(ok + fail + 1, media.length)} / ${media.length} · ${Math.round((cur / total) * 100)} %`, cur / total);
+  };
+  paint();
+  const t0 = Date.now();
+  let next = 0;
+  const worker = async () => {
+    while (next < media.length) {
+      const i = next++;
+      const f = media[i];
+      try {
+        const type = f.type || (/\.(mp4|mov|m4v|webm)$/i.test(f.name) ? 'video/mp4' : 'image/jpeg');
+        const info = await makeThumb(f, type);
+        await store.addItem({
+          name: f.name, type, size: f.size, date: f.lastModified || Date.now(), added: t0 + (media.length - i),
+          w: info.w, h: info.h, duration: info.duration || 0, fav: false, albums: into ? [into] : [],
+        }, f, info.thumb, undefined, (b) => { live.set(i, b); paint(); });
+        ok++;
+      } catch (err) {
+        console.error(err); fail++;
+      }
+      live.delete(i); doneBytes += f.size; paint();
     }
-  }
+  };
+  await Promise.all([worker(), worker()]);
   busy(null);
   if (ok) markChanged();
   await refresh();
-  if (ok) toast(`${plural(ok, 'élément')} ajouté${ok > 1 ? 's' : ''} et chiffré${ok > 1 ? 's' : ''}` + (fail ? ` · ${plural(fail, 'échec')}` : ''));
+  if (ok) toast(`${plural(ok, 'élément')} ajouté${ok > 1 ? 's' : ''} en qualité d’origine` + (fail ? ` · ${plural(fail, 'échec')}` : ''));
   else if (fail) toast("Impossible d'ajouter ces fichiers");
+  if (ok && !fromCamera && ls('cf-tip-gallery', '1') === '1') galleryTip(ok);
+}
+
+// Les fichiers choisis dans la galerie y sont toujours : on explique comment les y retirer.
+function galleryTip(n) {
+  openSheet((card, close) => {
+    heading(card, n > 1 ? `${n} éléments sont dans le coffre` : 'C’est dans le coffre');
+    const p1 = document.createElement('p'); p1.className = 'note';
+    p1.textContent = 'Le coffre a sa propre copie, chiffrée, en qualité d’origine. Mais un site ou une appli web n’a pas le droit d’effacer ta galerie : les originaux sont donc encore dans l’app Photos.';
+    const steps = document.createElement('ol'); steps.className = 'steps';
+    const list = isIOS()
+      ? ['Ouvre l’app Photos et supprime ces photos et vidéos.', 'Va dans Albums → « Supprimés récemment » et supprime-les aussi.']
+      : ['Ouvre ta Galerie (ou Google Photos) et supprime ces photos et vidéos.', 'Vide aussi la « Corbeille ».'];
+    for (const t of list) { const li = document.createElement('li'); li.textContent = t; steps.appendChild(li); }
+    const p2 = document.createElement('p'); p2.className = 'note';
+    p2.textContent = 'Astuce : avec « Prendre une photo ou une vidéo » dans le coffre, la photo va directement dans le coffre, sans passer par ta galerie.';
+    const btns = document.createElement('div'); btns.className = 'btns';
+    const never = Object.assign(document.createElement('button'), { textContent: 'Ne plus afficher' });
+    const ok = Object.assign(document.createElement('button'), { textContent: 'Compris', className: 'main' });
+    never.onclick = () => { localStorage.setItem('cf-tip-gallery', '0'); close(); };
+    ok.onclick = () => close();
+    btns.append(never, ok);
+    card.append(p1, steps, p2, btns);
+  });
 }
 
 // Vignette JPEG (max 480 px) + dimensions et durée.
@@ -811,6 +849,23 @@ async function makeThumb(blob, type) {
     } catch {
       return { w: 0, h: 0, duration: 0, thumb: null };
     } finally { URL.revokeObjectURL(url); }
+  }
+  // Rapide : on lit seulement la taille, puis on décode directement en petit pour la vignette.
+  const dims = await new Promise((res) => {
+    const url = URL.createObjectURL(blob);
+    const im = new Image();
+    im.onload = () => { res({ w: im.naturalWidth, h: im.naturalHeight }); URL.revokeObjectURL(url); };
+    im.onerror = () => { res(null); URL.revokeObjectURL(url); };
+    im.src = url;
+  });
+  if (dims && dims.w && dims.h) {
+    try {
+      const k = Math.min(1, MAX / Math.min(dims.w, dims.h));
+      const small = await createImageBitmap(blob, { imageOrientation: 'from-image', resizeWidth: Math.max(1, Math.round(dims.w * k)), resizeHeight: Math.max(1, Math.round(dims.h * k)), resizeQuality: 'medium' });
+      const thumb = await toJpeg(small, small.width, small.height);
+      small.close?.();
+      return { ...dims, thumb };
+    } catch { /* on passe à la méthode complète */ }
   }
   let bmp;
   try { bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' }); }
@@ -1003,11 +1058,11 @@ async function startEditor(it, draft = null) {
 async function saveEdit(orig, res) {
   busy('Chiffrement…');
   const info = await makeThumb(res.blob, res.type);
-  const buf = await res.blob.arrayBuffer();
+  const buf = res.blob;
   const ext = res.type.split('/')[1].replace('jpeg', 'jpg');
   const base = (orig.name || 'fichier').replace(/\.[^.]+$/, '');
   const meta = {
-    ...orig, name: res.mode === 'replace' ? `${base}.${ext}` : `${base}-modifié.${ext}`, type: res.type, size: buf.byteLength,
+    ...orig, name: res.mode === 'replace' ? `${base}.${ext}` : `${base}-modifié.${ext}`, type: res.type, size: buf.size,
     w: res.w, h: res.h, duration: res.duration || info.duration || 0,
   };
   delete meta.id;
