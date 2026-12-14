@@ -1113,7 +1113,33 @@ function backupDue() {
   if (!BACKUP.every || !state.items.length || BACKUP.changed <= BACKUP.last) return false;
   return !BACKUP.last || Date.now() - BACKUP.last > BACKUP.every * 864e5;
 }
+// L'appli doit être installée sur l'écran d'accueil : dans un simple onglet, le navigateur
+// (surtout Safari sur iPhone) peut effacer les données d'un site après quelques jours sans visite.
+const installed = () => matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true;
+let installPrompt = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
+addEventListener('appinstalled', () => { installPrompt = null; $('#install-banner').classList.add('hidden'); });
+function updateInstallBanner() { $('#install-banner').classList.toggle('hidden', installed()); }
+$('#install-banner').onclick = () => openSheet((card, close) => {
+  heading(card, 'Installer le coffre');
+  const p1 = document.createElement('p'); p1.className = 'note';
+  p1.textContent = 'Installée sur l’écran d’accueil, l’appli garde tes photos et vidéos pour de bon. Dans un onglet du navigateur, elles peuvent être effacées si tu ne l’ouvres pas pendant quelques jours, ou si tu vides l’historique.';
+  const steps = document.createElement('ol'); steps.className = 'steps';
+  const list = isIOS()
+    ? ['Ouvre ce lien dans Safari.', 'Touche le bouton Partager (carré avec une flèche).', 'Choisis « Sur l’écran d’accueil », puis « Ajouter ».', 'Ouvre ensuite le coffre avec l’icône « Coffre », toujours.']
+    : ['Touche le menu ⋮ de Chrome.', 'Choisis « Installer l’application » (ou « Ajouter à l’écran d’accueil »).', 'Ouvre ensuite le coffre avec l’icône « Coffre », toujours.'];
+  for (const t of list) { const li = document.createElement('li'); li.textContent = t; steps.appendChild(li); }
+  const p2 = document.createElement('p'); p2.className = 'note';
+  p2.textContent = 'Attention : l’appli installée et l’onglet du navigateur sont deux coffres séparés. Ajoute tes photos depuis l’appli installée (ou fais une sauvegarde ici et restaure-la là-bas).';
+  const btns = document.createElement('div'); btns.className = 'btns';
+  const ok = Object.assign(document.createElement('button'), { textContent: installPrompt ? 'Installer maintenant' : 'Compris', className: 'main' });
+  ok.onclick = () => { close(); if (installPrompt) { installPrompt.prompt(); installPrompt = null; } };
+  btns.appendChild(ok);
+  card.append(p1, steps, p2, btns);
+});
+
 function updateBackupBanner() {
+  updateInstallBanner();
   const due = store.isUnlocked() && backupDue();
   $('#backup-banner').classList.toggle('hidden', !due);
   if (!due) return;
