@@ -3,7 +3,7 @@ import { openEditor, closeEditor, editorBusy, editorDraft, editorOpen, loadVideo
 import { openWheel, closeWheel, wheelSpinning } from './wheel.js';
 
 // Doit être identique au numéro de version.json (les deux changent à chaque mise en ligne).
-const VERSION = '10';
+const VERSION = '11';
 
 const $ = (s) => document.querySelector(s);
 const show = (id) => document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
@@ -309,6 +309,7 @@ async function lockNow() {
   await closeWheel();
   closeEditor();
   closeViewer(true);
+  clearViewCache();
   store.lock();
   for (const u of state.thumbs.values()) URL.revokeObjectURL(u);
   state.thumbs.clear();
@@ -539,8 +540,8 @@ function renderGrid() {
     const t = document.createElement('div');
     t.className = 'tile' + (state.sel.has(it.id) ? ' sel' : '') + (it.pending ? ' pending' : '');
     t.dataset.id = it.id;
-    t.innerHTML = '<img alt="" draggable="false"><span class="check"></span>';
-    if (it.type.startsWith('video')) t.insertAdjacentHTML('beforeend', `<span class="badge"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8Z"/></svg>${it.duration ? fmtDur(it.duration) : ''}</span>`);
+    t.innerHTML = '<img alt="" draggable="false" decoding="async"><span class="check"></span>';
+    if (it.type.startsWith('video')) t.insertAdjacentHTML('beforeend', `<span class="playmark"></span><span class="badge"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8Z"/></svg>${it.duration ? fmtDur(it.duration) : ''}</span>`);
     if (it.fav) t.insertAdjacentHTML('beforeend', `<span class="fav">${HEART}</span>`);
     t.onclick = () => { if (state.selecting) toggleSel(it.id, t); else openViewer(idx); };
     let press;
@@ -1066,7 +1067,32 @@ function showChrome(on, autoHide) {
   if (on && autoHide) chromeTimer = setTimeout(() => { const v = $('#v-stage video'); if (v && !v.paused) showChrome(false); }, 3000);
 }
 
-async function openViewer(index, { noFullscreen = false } = {}) {
+// Photos voisines déchiffrées à l'avance : passer d'une photo à l'autre est instantané.
+const viewCache = new Map(); // id -> URL (photos seulement)
+function cacheUrl(id, url) {
+  viewCache.delete(id); viewCache.set(id, url);
+  while (viewCache.size > 6) { const [k, u] = viewCache.entries().next().value; viewCache.delete(k); URL.revokeObjectURL(u); }
+}
+function clearViewCache() { for (const u of viewCache.values()) URL.revokeObjectURL(u); viewCache.clear(); }
+async function imageUrl(it) {
+  if (viewCache.has(it.id)) { const u = viewCache.get(it.id); cacheUrl(it.id, u); return u; }
+  const blob = await store.getData(it.id);
+  if (!blob || !store.isUnlocked()) return null;
+  const url = URL.createObjectURL(new Blob([blob], { type: it.type }));
+  cacheUrl(it.id, url);
+  // décodage en avance pour un affichage sans à-coup
+  const im = new Image(); im.src = url; im.decode?.().catch(() => {});
+  return url;
+}
+function preloadAround(index) {
+  const list = visibleItems();
+  for (const j of [index + 1, index - 1]) {
+    const it = list[j];
+    if (it && it.type.startsWith('image') && !viewCache.has(it.id)) imageUrl(it).catch(() => {});
+  }
+}
+
+async function openViewer(index, { noFullscreen = false, dir = 0 } = {}) {
   const list = visibleItems();
   if (index < 0 || index >= list.length) return;
   if (state.viewIndex === -1 && !noFullscreen) enterFullscreen(); // dans le geste de l'utilisateur
@@ -1076,53 +1102,68 @@ async function openViewer(index, { noFullscreen = false } = {}) {
   saveResume();
   const isVideo = it.type.startsWith('video');
   $('#viewer').classList.toggle('fill', PREF.fill);
+  $('#viewer').classList.toggle('is-video', isVideo);
   $('#v-fill').classList.toggle('on', PREF.fill);
   $('#v-loop').classList.toggle('hidden', !isVideo);
   $('#v-loop').classList.toggle('on', PREF.loop);
   $('#v-vctrl').classList.toggle('hidden', !isVideo);
-  showChrome(true, isVideo);
+  $('#v-bigplay').classList.remove('show');
+  showChrome(!$('#viewer').classList.contains('chrome-off') || !dir, isVideo);
   const stage = $('#v-stage');
+  const old = stage.querySelector('video'); if (old) old.pause();
   if (state.viewUrl) { URL.revokeObjectURL(state.viewUrl); state.viewUrl = null; }
-  stage.innerHTML = '';
-  const thumbUrl = state.thumbs.get(it.id);
-  if (thumbUrl) stage.innerHTML = `<img src="${thumbUrl}" alt="">`;
-  stage.insertAdjacentHTML('beforeend', '<div class="spinner"></div>');
+  const enter = dir > 0 ? 'enter-next' : dir < 0 ? 'enter-prev' : 'enter-zoom';
+  const place = (el) => { el.classList.add('media', enter); stage.innerHTML = ''; stage.appendChild(el); };
+  // aperçu immédiat (photo déjà prête, ou vignette en attendant)
+  const ready = !isVideo && viewCache.get(it.id);
+  const first = new Image(); first.alt = ''; first.decoding = 'async';
+  const preview = ready || state.thumbs.get(it.id);
+  if (preview) { first.src = preview; place(first); } else stage.innerHTML = '';
+  if (!ready) stage.insertAdjacentHTML('beforeend', '<div class="spinner"></div>');
   const d = new Date(it.date || it.added);
   $('#v-date').textContent = d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
   $('#v-info').textContent = [it.w && it.h ? `${it.w}×${it.h}` : '', fmtSize(it.size), isVideo ? fmtDur(it.duration) : ''].filter(Boolean).join(' · ');
   $('#v-fav').classList.toggle('on', !!it.fav);
   $('#v-prev').style.visibility = index > 0 ? '' : 'hidden';
   $('#v-next').style.visibility = index < list.length - 1 ? '' : 'hidden';
-  let buf;
-  try { buf = await store.getData(it.id); } catch { toast('Impossible de déchiffrer ce fichier'); return; }
-  if (state.viewIndex !== index || !buf || !$('#viewer').classList.contains('active')) return;
-  const url = URL.createObjectURL(new Blob([buf], { type: it.type }));
+  if (ready) { preloadAround(index); return; }
+  if (!isVideo) {
+    let url;
+    try { url = await imageUrl(it); } catch { toast('Impossible de déchiffrer ce fichier'); return; }
+    if (state.viewIndex !== index || !url || !$('#viewer').classList.contains('active')) return;
+    const img = new Image(); img.alt = ''; img.src = url;
+    try { await img.decode(); } catch { /* affichage normal */ }
+    if (state.viewIndex !== index) return;
+    img.classList.add('media'); stage.innerHTML = ''; stage.appendChild(img);
+    preloadAround(index);
+    return;
+  }
+  let blob;
+  try { blob = await store.getData(it.id); } catch { toast('Impossible de déchiffrer ce fichier'); return; }
+  if (state.viewIndex !== index || !blob || !$('#viewer').classList.contains('active')) return;
+  const url = URL.createObjectURL(new Blob([blob], { type: it.type }));
   state.viewUrl = url;
-  if (isVideo) {
-    const v = document.createElement('video');
-    v.playsInline = true; v.setAttribute('playsinline', ''); v.loop = PREF.loop; v.preload = 'auto';
-    v.src = url;
-    stage.innerHTML = ''; stage.appendChild(v);
-    bindVideoControls(v);
-    v.play().catch(() => { v.muted = true; v.play().catch(() => {}); syncVideoUi(v); });
-    // La vidéo s'affiche vraiment ici : si sa vignette est noire, on en prend une meilleure.
-    if (!it.thumbOk || !it.duration) {
-      const grab = () => {
-        if (v.currentTime < 0.3 || !v.videoWidth) return;
-        v.removeEventListener('timeupdate', grab);
-        const k = Math.min(1, 480 / Math.min(v.videoWidth, v.videoHeight));
-        const c = document.createElement('canvas');
-        c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
-        try { c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); } catch { return; }
-        if (!it.duration && isFinite(v.duration)) { it.duration = v.duration; it.w = v.videoWidth; it.h = v.videoHeight; }
-        if (!isDark(c)) setVideoThumb(it, c);
-      };
-      v.addEventListener('timeupdate', grab);
-    }
-  } else {
-    const img = new Image();
-    img.alt = ''; img.src = url;
-    img.onload = () => { if (state.viewUrl === url) { stage.innerHTML = ''; stage.appendChild(img); } };
+  const v = document.createElement('video');
+  v.playsInline = true; v.setAttribute('playsinline', ''); v.loop = PREF.loop; v.preload = 'auto';
+  v.src = url;
+  v.classList.add('media');
+  stage.innerHTML = ''; stage.appendChild(v);
+  bindVideoControls(v);
+  v.play().catch(() => { v.muted = true; v.play().catch(() => {}); syncVideoUi(v); });
+  preloadAround(index);
+  // La vidéo s'affiche vraiment ici : si sa vignette est noire, on en prend une meilleure.
+  if (!it.thumbOk || !it.duration) {
+    const grab = () => {
+      if (v.currentTime < 0.3 || !v.videoWidth) return;
+      v.removeEventListener('timeupdate', grab);
+      const k = Math.min(1, 480 / Math.min(v.videoWidth, v.videoHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+      try { c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); } catch { return; }
+      if (!it.duration && isFinite(v.duration)) { it.duration = v.duration; it.w = v.videoWidth; it.h = v.videoHeight; }
+      if (!isDark(c)) setVideoThumb(it, c);
+    };
+    v.addEventListener('timeupdate', grab);
   }
 }
 
@@ -1137,8 +1178,8 @@ function syncVideoUi(v) {
 }
 function bindVideoControls(v) {
   ['play', 'pause', 'timeupdate', 'loadedmetadata', 'volumechange'].forEach((ev) => v.addEventListener(ev, () => syncVideoUi(v)));
-  v.addEventListener('play', () => showChrome(!$('#viewer').classList.contains('chrome-off'), true));
-  v.addEventListener('pause', () => showChrome(true));
+  v.addEventListener('play', () => { $('#v-bigplay').classList.remove('show'); showChrome(!$('#viewer').classList.contains('chrome-off'), true); });
+  v.addEventListener('pause', () => { $('#v-bigplay').classList.add('show'); showChrome(true); });
   syncVideoUi(v);
 }
 $('#vc-play').onclick = () => { const v = $('#v-stage video'); if (!v) return; if (v.paused) v.play(); else v.pause(); };
@@ -1152,6 +1193,8 @@ $('#vc-seek').onchange = () => { state.seeking = false; };
 function closeViewer(silent) {
   const v = $('#v-stage video'); if (v) v.pause();
   $('#v-stage').innerHTML = '';
+  $('#v-bigplay').classList.remove('show');
+  clearViewCache();
   if (state.viewUrl) { URL.revokeObjectURL(state.viewUrl); state.viewUrl = null; }
   state.viewIndex = -1;
   exitFullscreen();
@@ -1264,28 +1307,77 @@ async function saveEdit(orig, res) {
   toast(res.mode === 'replace' ? 'Modifications enregistrées' : 'Copie enregistrée');
 }
 
-// Gestes : balayer pour changer, glisser vers le bas pour fermer, toucher pour masquer les boutons,
-// double-toucher pour remplir l'écran.
+// Gestes : la photo suit le doigt (balayer = suivante / précédente, glisser vers le bas = fermer),
+// toucher le milieu d'une vidéo = pause / lecture, toucher ailleurs = cacher les boutons,
+// double-toucher = remplir l'écran.
+function togglePlay() {
+  const v = $('#v-stage video'); if (!v) return;
+  if (v.paused) v.play().catch(() => {}); else v.pause();
+  const b = $('#v-bigplay');
+  b.classList.toggle('show', v.paused);
+  b.classList.remove('pulse'); void b.offsetWidth; b.classList.add('pulse');
+}
+$('#v-bigplay').onclick = (e) => { e.stopPropagation(); togglePlay(); };
 (() => {
   const st = $('#v-stage');
-  let x0 = null, y0 = 0, t0 = 0, lastTap = 0, tapTimer;
-  st.addEventListener('pointerdown', (e) => { x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); });
-  st.addEventListener('pointerup', (e) => {
-    if (x0 == null) return;
-    const dx = e.clientX - x0, dy = e.clientY - y0;
-    x0 = null;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) openViewer(state.viewIndex + (dx < 0 ? 1 : -1));
-    else if (dy > 90 && Math.abs(dy) > Math.abs(dx)) closeViewer();
-    else if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && Date.now() - t0 < 300) {
-      const now = Date.now();
-      if (now - lastTap < 300) { clearTimeout(tapTimer); lastTap = 0; toggleFill(); return; }
-      lastTap = now;
-      tapTimer = setTimeout(() => {
-        const off = $('#viewer').classList.contains('chrome-off');
-        showChrome(off, true);
-      }, 280);
+  const viewer = $('#viewer');
+  let x0 = null, y0 = 0, t0 = 0, lastTap = 0, tapTimer, mode = null, dx = 0, dy = 0;
+  const media = () => st.querySelector('.media');
+  const setT = (x, y, sc) => { const m = media(); if (m) m.style.transform = `translate(${x}px, ${y}px) scale(${sc})`; };
+  st.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary) return;
+    x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); mode = null; dx = dy = 0;
+    const m = media(); if (m) { m.style.transition = 'none'; m.classList.remove('enter-next', 'enter-prev', 'enter-zoom'); }
+  });
+  st.addEventListener('pointermove', (e) => {
+    if (x0 == null || !e.isPrimary) return;
+    dx = e.clientX - x0; dy = e.clientY - y0;
+    if (!mode && Math.hypot(dx, dy) > 10) mode = Math.abs(dx) > Math.abs(dy) ? 'h' : (dy > 0 ? 'v' : 'x');
+    if (mode === 'h') {
+      const list = visibleItems();
+      const edge = (dx > 0 && state.viewIndex === 0) || (dx < 0 && state.viewIndex === list.length - 1);
+      setT(edge ? dx * 0.3 : dx, 0, 1);
+    } else if (mode === 'v') {
+      const k = Math.min(1, dy / 400);
+      setT(dx * 0.3, dy, 1 - k * 0.25);
+      viewer.style.background = `rgba(0,0,0,${1 - k * 0.8})`;
+      viewer.classList.add('chrome-off');
     }
   });
+  const end = (e) => {
+    if (x0 == null) return;
+    const dt = Date.now() - t0;
+    x0 = null;
+    const m = media();
+    const back = () => { if (m) { m.style.transition = 'transform .22s cubic-bezier(.2,.8,.2,1)'; m.style.transform = ''; } viewer.style.background = ''; };
+    if (mode === 'h') {
+      const list = visibleItems();
+      const next = state.viewIndex + (dx < 0 ? 1 : -1);
+      const fast = Math.abs(dx) / Math.max(dt, 1) > 0.4;
+      if ((Math.abs(dx) > innerWidth * 0.25 || (fast && Math.abs(dx) > 30)) && next >= 0 && next < list.length) {
+        if (m) { m.style.transition = 'transform .16s ease-out, opacity .16s'; m.style.transform = `translateX(${dx < 0 ? -innerWidth : innerWidth}px)`; m.style.opacity = '0'; }
+        setTimeout(() => openViewer(next, { dir: dx < 0 ? 1 : -1 }), 120);
+      } else back();
+      return;
+    }
+    if (mode === 'v') {
+      if (dy > 110) { viewer.style.background = ''; closeViewer(); } else { back(); showChrome(true); }
+      return;
+    }
+    back();
+    if (mode || dt > 350 || e.type === 'pointercancel') return;
+    // simple toucher
+    const r = st.getBoundingClientRect();
+    const cx = (e.clientX - r.left) / r.width, cy = (e.clientY - r.top) / r.height;
+    const isVideo = !!st.querySelector('video');
+    if (isVideo && cx > 0.2 && cx < 0.8 && cy > 0.2 && cy < 0.8) { clearTimeout(tapTimer); lastTap = 0; togglePlay(); return; }
+    const now = Date.now();
+    if (now - lastTap < 300) { clearTimeout(tapTimer); lastTap = 0; toggleFill(); return; }
+    lastTap = now;
+    tapTimer = setTimeout(() => showChrome(viewer.classList.contains('chrome-off'), true), 260);
+  };
+  st.addEventListener('pointerup', end);
+  st.addEventListener('pointercancel', end);
 })();
 
 // ---------- Export / partage ----------

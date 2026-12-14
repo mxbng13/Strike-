@@ -321,3 +321,36 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bord
 .import-pill b { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
 .tile.pending { background: linear-gradient(110deg, #1b1f2b 30%, #262b3a 50%, #1b1f2b 70%); background-size: 250% 100%; animation: shimmer 1.4s linear infinite; }
 @keyframes shimmer { to { background-position: -150% 0; } }
+
+/* ---------- Version 11 : écran de l'iPhone, vidéos, fluidité ---------- */
+/* Photos et vidéos restent sous la Dynamic Island et au-dessus de la barre du bas */
+#viewer .v-stage { top: var(--safe-t); bottom: var(--safe-b); overflow: hidden; }
+#viewer .v-stage .media { will-change: transform; }
+.enter-next { animation: enterNext .22s cubic-bezier(.2,.8,.2,1); }
+.enter-prev { animation: enterPrev .22s cubic-bezier(.2,.8,.2,1); }
+.enter-zoom { animation: enterZoom .2s ease-out; }
+@keyframes enterNext { from { transform: translateX(40%); opacity: .3; } }
+@keyframes enterPrev { from { transform: translateX(-40%); opacity: .3; } }
+@keyframes enterZoom { from { transform: scale(.94); opacity: 0; } }
+/* Gros bouton lecture au milieu quand la vidéo est en pause */
+.v-bigplay { position: absolute; left: 50%; top: 50%; width: 76px; height: 76px; margin: -38px 0 0 -38px; border-radius: 50%;
+  background: #0008; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); display: flex; align-items: center; justify-content: center;
+  z-index: 3; opacity: 0; pointer-events: none; transform: scale(.8); transition: opacity .18s, transform .18s; }
+.v-bigplay svg { width: 34px; height: 34px; fill: #fff; stroke: none; margin-left: 4px; }
+.v-bigplay.show { opacity: 1; pointer-events: auto; transform: scale(1); }
+#viewer:not(.is-video) .v-bigplay { display: none; }
+/* Bouton lecture sur les vidéos dans la galerie */
+.tile .playmark { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%;
+  background: #0007 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 7v10l8-5Z' fill='white'/%3E%3C/svg%3E") center/20px no-repeat;
+  box-shadow: 0 0 0 1.5px #fff9; pointer-events: none; }
+.tile.nothumb::before { display: none; }
+/* Fluidité : transitions d'écran, retour au toucher, rendu isolé des cases */
+.screen.active { animation: screenIn .18s ease-out; }
+#lock.active { animation: none; }
+@keyframes screenIn { from { opacity: 0; transform: scale(.985); } }
+.tile { contain: layout paint; transition: transform .12s; }
+.tile:active { transform: scale(.96); }
+.icon, .txt, .chips button, .row, .pill, .fab, .album-card { transition: transform .1s, background .15s; }
+.icon:active, .chips button:active, .fab:active, .album-card:active, .pill:active { transform: scale(.92); }
+.grid { overscroll-behavior: contain; }
+#viewer .v-stage { touch-action: none; }
