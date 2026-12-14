@@ -1,6 +1,7 @@
 // Éditeur photo et vidéo : filtres, réglages, recadrage, rotation, miroir,
 // dessin (photo), découpe du début / de la fin et son (vidéo).
 import { FILTERS, ADJUST, defaultLook, applyLook } from './colors.js';
+import { fastExportSupported, fastExportVideo } from './vexport.js';
 
 const $ = (s) => document.querySelector(s);
 const FULL = { x: 0, y: 0, w: 1, h: 1 };
@@ -516,6 +517,28 @@ function pickMime() {
 }
 
 async function exportVideo(progress) {
+  // 1) Méthode rapide (encodeur du téléphone) : rapide et son parfaitement calé.
+  if (fastExportSupported()) {
+    try {
+      const [rw, rh] = oriented(S.sw, S.sh);
+      let ow = S.crop.w * rw, oh = S.crop.h * rh;
+      const k = Math.min(1, 1920 / Math.max(ow, oh));
+      ow = Math.max(2, Math.round(ow * k / 2) * 2); oh = Math.max(2, Math.round(oh * k / 2) * 2);
+      S.video.pause();
+      return await fastExportVideo({
+        blob: S.blob, outW: ow, outH: oh, srcW: S.sw, srcH: S.sh, trim: S.trim, muted: S.muted, look: S.look,
+        draw: (ctx, src, w, h) => drawOriented(ctx, src, w, h, S.crop), progress,
+      });
+    } catch (err) {
+      console.warn('Export rapide impossible, méthode classique :', err);
+      progress(0);
+    }
+  }
+  // 2) Méthode classique : la vidéo est rejouée et filmée en temps réel.
+  return exportVideoRealtime(progress);
+}
+
+async function exportVideoRealtime(progress) {
   if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) throw new Error("Ton navigateur ne permet pas d'enregistrer une vidéo modifiée");
   const mime = pickMime();
   // L'AudioContext doit être créé tout de suite (pendant le geste de l'utilisateur).
@@ -573,7 +596,7 @@ export async function openEditor({ item, blob, ui, onSave, onClose, draft = null
   const kind = item.type.startsWith('video') ? 'video' : 'image';
   const url = URL.createObjectURL(blob);
   S = {
-    item, kind, url, rot: 0, flip: false, crop: { ...FULL }, look: defaultLook(), strokes: [],
+    item, kind, url, blob, rot: 0, flip: false, crop: { ...FULL }, look: defaultLook(), strokes: [],
     tool: 'filters', adj: 'exposure', brush: { color: '#ff4d4d', size: 8 }, aspect: 0, aspectName: 'Libre',
     cache: document.createElement('canvas'), cacheOk: false, dirty: false, muted: false,
   };
