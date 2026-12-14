@@ -18,7 +18,7 @@ function shuffled(list) {
 export const feedOpen = () => !!F;
 export const feedPlaying = () => !!(F && F.current && F.current.querySelector('video') && !F.current.querySelector('video').paused);
 
-export function openFeed({ items, start = null, fill = true, muted = true, onSound = () => {}, getData, isFav, onFav, onClose }) {
+export function openFeed({ items, start = null, fill = true, muted = true, onSound = () => {}, onAlbums = null, getData, isFav, onFav, onClose }) {
   closeFeed();
   const list = $('#feed-list');
   list.innerHTML = '';
@@ -132,6 +132,7 @@ export function openFeed({ items, start = null, fill = true, muted = true, onSou
     }, 220);
   };
   $('#f-back').onclick = () => { closeFeed(); st.onClose(); };
+  $('#f-albums').onclick = () => { if (onAlbums) onAlbums(); };
   $('#f-mute').innerHTML = muted ? SOUND_OFF : SOUND_ON;
   $('#f-mute').onclick = () => {
     st.muted = !st.muted;
