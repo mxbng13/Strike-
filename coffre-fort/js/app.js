@@ -3,14 +3,14 @@ import { openEditor, closeEditor, editorBusy, editorDraft, editorOpen, loadVideo
 import { openWheel, closeWheel, wheelSpinning } from './wheel.js';
 
 // Doit être identique au numéro de version.json (les deux changent à chaque mise en ligne).
-const VERSION = '11';
+const VERSION = '12';
 
 const $ = (s) => document.querySelector(s);
 const show = (id) => document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
 const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
 
 const state = {
-  items: [], albums: [], filter: 'all', album: null,
+  items: [], albums: [], filter: 'albums', album: null,
   selecting: false, sel: new Set(), pickFor: null,
   thumbs: new Map(), // id -> objectURL (révoquées au verrouillage)
   viewIndex: -1, viewUrl: null,
@@ -399,7 +399,7 @@ function saveResume() {
   localStorage.setItem('cf-resume', JSON.stringify({
     filter: state.filter, album: state.album,
     view: $('#viewer').classList.contains('active') && it ? it.id : $('#wheel').classList.contains('active') ? 'wheel' : null,
-    scroll: $('#grid').scrollTop,
+    scroll: $('#grid').scrollTop, t: Date.now(),
   }));
 }
 async function saveDraft(force) {
@@ -419,6 +419,9 @@ setInterval(() => saveDraft(), 3000);
 async function resume() {
   let r = {};
   try { r = JSON.parse(localStorage.getItem('cf-resume') || '{}'); } catch { /* rien */ }
+  // En arrivant sur l'appli : la page des albums. On ne reprend là où on était
+  // que si on vient juste de la quitter (moins d'une minute, ex. mise à jour).
+  if (!(r.t && Date.now() - r.t < 60000)) r = { filter: 'albums' };
   if (r.album && state.albums.some((a) => a.id === r.album)) { state.filter = 'albums'; state.album = r.album; }
   else if (['all', 'image', 'video', 'fav', 'albums'].includes(r.filter)) state.filter = r.filter;
   renderGrid();
@@ -456,6 +459,13 @@ $('#w-back').onclick = async () => { await closeWheel(); show('gallery'); saveRe
 // ---------- Données ----------
 async function refresh() {
   [state.items, state.albums] = await Promise.all([store.listItems(), store.getAlbums()]);
+  // Albums perdus (ancien bug d'enregistrement) : on les recrée à partir des photos.
+  const known = new Set(state.albums.map((a) => a.id)), lost = [];
+  for (const it of state.items) for (const id of it.albums || []) if (!known.has(id)) { known.add(id); lost.push(id); }
+  if (lost.length) {
+    lost.forEach((id, i) => state.albums.push({ id, name: lost.length > 1 ? `Album retrouvé ${i + 1}` : 'Album retrouvé', created: Date.now() }));
+    try { await saveAlbums(); } catch { /* rien */ }
+  }
   if (state.album && !state.albums.some((a) => a.id === state.album)) state.album = null;
   renderGrid();
 }
@@ -476,7 +486,15 @@ async function setMeta(it) {
   await store.updateMeta(id, meta);
   markChanged();
 }
-async function saveAlbums() { await saveAlbums(); markChanged(); }
+async function saveAlbums() { await store.saveAlbums(state.albums); markChanged(); }
+// Un album « récent » (ouvert ou modifié) remonte en haut de la page des albums.
+const albumTime = (a) => a.used || a.created || 0;
+const sortedAlbums = () => [...state.albums].sort((a, b) => albumTime(b) - albumTime(a));
+function touchAlbum(id) {
+  const a = state.albums.find((x) => x.id === id); if (!a) return;
+  a.used = Date.now();
+  saveAlbums().catch(() => {});
+}
 
 // ---------- Galerie ----------
 const fmtDur = (t) => { t = Math.round(t || 0); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
@@ -564,7 +582,7 @@ function renderAlbums() {
   nw.innerHTML = '<div class="cover"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div><strong>Nouvel album</strong>';
   nw.onclick = () => newAlbum();
   frag.appendChild(nw);
-  for (const a of state.albums) {
+  for (const a of sortedAlbums()) {
     const items = albumItems(a.id);
     const c = document.createElement('button');
     c.className = 'album-card';
@@ -654,6 +672,7 @@ $('#sel-album').onclick = async () => {
 $('#sel-remove').onclick = async () => {
   const ids = [...state.sel]; if (!ids.length || !state.album) return;
   for (const it of state.items.filter((i) => ids.includes(i.id))) { it.albums = (it.albums || []).filter((a) => a !== state.album); await setMeta(it); }
+  touchAlbum(state.album);
   setSelecting(false); renderGrid();
   toast(`${plural(ids.length, 'élément')} retiré${ids.length > 1 ? 's' : ''} de l’album (toujours dans le coffre)`);
 };
@@ -683,6 +702,7 @@ async function newAlbum() {
   return a.id;
 }
 function openAlbum(id) {
+  touchAlbum(id);
   state.album = id; state.filter = 'albums';
   renderGrid(); $('#grid').scrollTop = 0; saveResume();
 }
@@ -693,6 +713,7 @@ async function addToAlbum(ids, albumId) {
     if (al.includes(albumId)) continue;
     it.albums = [...al, albumId]; await setMeta(it); n++;
   }
+  if (n) touchAlbum(albumId);
   renderGrid();
   toast(n ? `${plural(n, 'élément')} ajouté${n > 1 ? 's' : ''} à « ${albumName(albumId)} »` : 'Déjà dans cet album');
 }
@@ -703,7 +724,7 @@ async function pickAlbum(title) {
     const nw = row('Nouvel album…'); nw.style.color = 'var(--accent)';
     nw.onclick = () => close('__new__');
     g.appendChild(nw);
-    for (const a of state.albums) { const b = row(a.name, { value: String(albumItems(a.id).length) }); b.onclick = () => close(a.id); g.appendChild(b); }
+    for (const a of sortedAlbums()) { const b = row(a.name, { value: String(albumItems(a.id).length) }); b.onclick = () => close(a.id); g.appendChild(b); }
     const cancel = row('Annuler'); cancel.onclick = () => close(null); group(card).appendChild(cancel);
   });
   return id === '__new__' ? newAlbum() : id;
@@ -727,7 +748,7 @@ $('#btn-album-menu').onclick = async () => {
   else if (c === 'rename') {
     const name = await promptText("Renommer l'album", albumName(id), 'Renommer');
     if (!name) return;
-    state.albums = state.albums.map((a) => (a.id === id ? { ...a, name } : a));
+    state.albums = state.albums.map((a) => (a.id === id ? { ...a, name, used: Date.now() } : a));
     await saveAlbums(); header();
   } else if (c === 'delete') {
     if (!(await confirmBox(`Supprimer l'album « ${albumName(id)} » ? Les photos et vidéos restent dans le coffre.`, "Supprimer l'album"))) return;
@@ -782,6 +803,7 @@ function pill(text, pct) {
 async function importFiles(files, { fromCamera = false } = {}) {
   let ok = 0, fail = 0, doneBytes = 0;
   const into = state.album;
+  if (into) touchAlbum(into);
   const media = files.filter((f) => /^(image|video)\//.test(f.type) || /\.(heic|heif|jpe?g|png|gif|webp|mp4|mov|m4v|webm)$/i.test(f.name));
   if (!media.length) return;
   const total = media.reduce((s, f) => s + f.size, 0) || 1;
@@ -1234,10 +1256,10 @@ $('#v-album').onclick = async () => {
     nw.onclick = async () => {
       close();
       const id = await newAlbum();
-      if (id) { it.albums = [...(it.albums || []), id]; await setMeta(it); toast(`Ajouté à « ${albumName(id)} »`); }
+      if (id) { it.albums = [...(it.albums || []), id]; await setMeta(it); touchAlbum(id); toast(`Ajouté à « ${albumName(id)} »`); }
     };
     g.appendChild(nw);
-    for (const a of state.albums) {
+    for (const a of sortedAlbums()) {
       const b = row(a.name);
       const tick = document.createElement('span'); tick.className = 'tick' + ((it.albums || []).includes(a.id) ? ' on' : '');
       b.appendChild(tick);
@@ -1245,7 +1267,7 @@ $('#v-album').onclick = async () => {
         const has = (it.albums || []).includes(a.id);
         it.albums = has ? it.albums.filter((x) => x !== a.id) : [...(it.albums || []), a.id];
         tick.classList.toggle('on', !has);
-        await setMeta(it);
+        await setMeta(it); touchAlbum(a.id);
       };
       g.appendChild(b);
     }
@@ -1626,7 +1648,7 @@ async function wipeFlow() {
   for (const u of state.thumbs.values()) URL.revokeObjectURL(u);
   state.thumbs.clear();
   ['cf-len', 'cf-resume', 'cf-lastbackup', 'cf-changed', 'cf-backup-snooze'].forEach((k) => localStorage.removeItem(k));
-  state.filter = 'all'; state.album = null; state.pickFor = null;
+  state.filter = 'albums'; state.album = null; state.pickFor = null;
   toast('Coffre effacé');
   showLock();
 }
