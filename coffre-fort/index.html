@@ -43,6 +43,7 @@
       <div class="actions">
         <button id="btn-select" class="txt">Choisir</button>
         <button id="btn-album-menu" class="icon hidden" aria-label="Options de l'album"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></button>
+        <button id="btn-feed" class="icon" aria-label="Défilement à l'infini"><svg viewBox="0 0 24 24"><path d="M18.2 8.4a4.8 4.8 0 1 1 0 7.2L12 12 5.8 8.4a4.8 4.8 0 1 0 0 7.2L12 12Z"/></svg></button>
         <button id="btn-wheel" class="icon" aria-label="Roue des prénoms"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg></button>
         <button id="btn-settings" class="icon" aria-label="Réglages"><svg viewBox="0 0 24 24"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></button>
         <button id="btn-lock" class="icon" aria-label="Verrouiller"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></button>
@@ -137,6 +138,17 @@
   </section>
 
   <!-- Roue des prénoms -->
+  <!-- Défilement à l'infini -->
+  <section id="feed" class="screen dark">
+    <div id="feed-list"></div>
+    <div class="f-top">
+      <button id="f-back" class="icon" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+      <span class="grow"></span>
+      <button id="f-mute" class="icon" aria-label="Son"></button>
+      <button id="f-fav" class="icon fav" aria-label="Favori"></button>
+    </div>
+  </section>
+
   <section id="wheel" class="screen">
     <header class="topbar">
       <button id="w-back" class="icon" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
