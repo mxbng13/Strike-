@@ -259,3 +259,11 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bord
 .v-vctrl .pause, .v-vctrl.playing .play { display: none; } .v-vctrl.playing .pause { display: block; }
 .v-vctrl .off, .v-vctrl.muted .on { display: none; } .v-vctrl.muted .off { display: block; }
 #viewer .v-stage .spinner { position: absolute; }
+
+/* Rappel de sauvegarde */
+.backup-banner { display: flex; align-items: center; gap: 10px; margin: 0 14px 10px; padding: 10px 12px; border-radius: 12px;
+  background: #e9c46a1f; border: 1px solid #e9c46a55; color: var(--text); text-align: left; font-size: 13px; }
+.backup-banner svg { color: var(--accent); flex: none; width: 20px; height: 20px; }
+.backup-banner span { flex: 1; }
+.backup-banner b { color: var(--accent-ink); background: var(--accent); padding: 6px 10px; border-radius: 14px; font-size: 13px; white-space: nowrap; }
+.sheet-card ol.steps { margin: 4px 18px 12px; padding-left: 20px; color: var(--text); font-size: 14px; line-height: 1.6; }
