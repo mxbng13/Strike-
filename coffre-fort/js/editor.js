@@ -592,7 +592,7 @@ async function exportVideoRealtime(progress) {
 }
 
 // ---------- Ouverture / fermeture ----------
-export async function openEditor({ item, blob, ui, onSave, onClose, draft = null }) {
+export async function openEditor({ item, blob, ui, onSave, onClose, onRestore = null, draft = null }) {
   const kind = item.type.startsWith('video') ? 'video' : 'image';
   const url = URL.createObjectURL(blob);
   S = {
@@ -685,6 +685,12 @@ export async function openEditor({ item, blob, ui, onSave, onClose, draft = null
     close();
   };
   $('#e-save').onclick = () => save();
+  // Revenir à l'original (si la photo / vidéo a déjà été modifiée)
+  $('#e-orig').classList.toggle('hidden', !onRestore);
+  $('#e-orig').onclick = async () => {
+    if (!(await ui.confirm("Revenir à l'original ? Toutes les modifications seront annulées.", "Revenir à l'original", false))) return;
+    try { await onRestore(); close(); } catch (err) { ui.toast(err.message || 'Impossible de revenir à l’original'); }
+  };
 }
 
 export function closeEditor() {

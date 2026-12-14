@@ -256,11 +256,56 @@ export async function getData(id) {
   return new Blob(parts);
 }
 
+// ---------- Original gardé après une modification ----------
+// Avant la première modification, les morceaux chiffrés du fichier sont recopiés tels quels
+// (sans les déchiffrer) sous « id~orig ». On peut ainsi revenir à l'original à tout moment.
+export const origId = (id) => `${id}~orig`;
+async function copyData(from, to) {
+  const b = await get('blobs', from);
+  if (!b) return null;
+  const n = b.chunks || 0;
+  for (let i = 0; i < n; i += 4) {
+    const recs = [];
+    for (let j = i; j < Math.min(n, i + 4); j++) recs.push([j, await get('chunks', `${from}:${j}`)]);
+    const t = tx(['chunks'], 'readwrite');
+    for (const [j, r] of recs) if (r) t.objectStore('chunks').put(r, `${to}:${j}`);
+    await done(t);
+  }
+  return b;
+}
+export async function keepOriginal(id) {
+  if (await get('blobs', origId(id))) return true; // déjà gardé : on garde le tout premier original
+  const b = await copyData(id, origId(id));
+  if (!b) return false;
+  const t = tx(['blobs'], 'readwrite');
+  t.objectStore('blobs').put({ ...b, id: origId(id) });
+  await done(t);
+  return true;
+}
+export const hasOriginal = async (id) => !!(await get('blobs', origId(id)));
+export async function restoreOriginal(id, meta, thumbBuf) {
+  const oid = origId(id);
+  const old = await get('blobs', id);
+  const b = await copyData(oid, id);
+  if (!b) throw new Error("L'original n'existe plus");
+  const m = await encJSON(meta);
+  const th = thumbBuf ? await encrypt(thumbBuf) : null;
+  const t = tx(['items', 'blobs', 'chunks'], 'readwrite');
+  t.objectStore('items').put({ id, iv: m.iv, meta: m.data, tiv: th?.iv || null, thumb: th?.data || null });
+  t.objectStore('blobs').put({ ...b, id });
+  for (let i = b.chunks || 0; i < (old?.chunks || 0); i++) t.objectStore('chunks').delete(`${id}:${i}`);
+  t.objectStore('blobs').delete(oid);
+  for (let i = 0; i < (b.chunks || 0); i++) t.objectStore('chunks').delete(`${oid}:${i}`);
+  await done(t);
+}
+
 export async function deleteItems(ids) {
+  ids = [...ids, ...ids.map(origId)]; // les originaux gardés partent aussi
   const counts = await Promise.all(ids.map((id) => get('blobs', id).then((r) => r?.chunks || 0)));
   const t = tx(['items', 'blobs', 'chunks'], 'readwrite');
   ids.forEach((id, k) => {
-    t.objectStore('items').delete(id); t.objectStore('blobs').delete(id);
+    if (!id.endsWith('~orig')) t.objectStore('items').delete(id);
+    t.objectStore('blobs').delete(id);
     for (let i = 0; i < counts[k]; i++) t.objectStore('chunks').delete(`${id}:${i}`);
   });
   await done(t);
