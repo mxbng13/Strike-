@@ -4,7 +4,7 @@ import { openWheel, closeWheel, wheelSpinning } from './wheel.js';
 import { openFeed, closeFeed, feedPlaying } from './feed.js';
 
 // Doit être identique au numéro de version.json (les deux changent à chaque mise en ligne).
-const VERSION = '19';
+const VERSION = '20';
 
 const $ = (s) => document.querySelector(s);
 const show = (id) => document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
@@ -467,19 +467,72 @@ async function startWheel() {
 $('#btn-wheel').onclick = () => startWheel();
 
 // ---------- Défilement à l'infini ----------
-// Dans un album : les photos de l'album ; sinon ce qui est affiché (tout, photos, vidéos, favoris).
-function startFeed(start = null) {
+// On choisit les albums (dossiers) à faire défiler ; le choix est retenu pour la prochaine fois.
+function feedSelection() {
+  try { const v = JSON.parse(localStorage.getItem('cf-feed-sel') || 'null'); if (Array.isArray(v)) return v.filter(albumExists); } catch { /* rien */ }
+  return null; // null = tout
+}
+function pickFeedAlbums() {
+  const all = [DEFAULT_ALBUM, ...sortedAlbums().map((a) => a.id)];
+  const saved = feedSelection();
+  const sel = new Set(state.album ? [state.album] : saved && saved.length ? saved : all);
+  return openSheet((card, close) => {
+    heading(card, 'Que faire défiler ?');
+    const g = group(card);
+    const ticks = new Map();
+    const tickEl = (on) => { const t = document.createElement('span'); t.className = 'tick' + (on ? ' on' : ''); return t; };
+    const allRow = row('Tout');
+    const allTick = tickEl(false); allRow.appendChild(allTick);
+    g.appendChild(allRow);
+    const count = (id) => albumItems(id).filter((i) => !i.pending).length;
+    const go = Object.assign(document.createElement('button'), { className: 'main' });
+    const refresh = () => {
+      for (const [id, t] of ticks) t.classList.toggle('on', sel.has(id));
+      allTick.classList.toggle('on', all.every((id) => sel.has(id)));
+      const n = new Set(state.items.filter((it) => !it.pending && [...sel].some((id) => albumItems(id).includes(it)))).size;
+      go.textContent = n ? `Lancer (${plural(n, 'élément')})` : 'Choisis au moins un album';
+      go.disabled = !n;
+    };
+    allRow.onclick = () => { const on = !all.every((id) => sel.has(id)); for (const id of all) on ? sel.add(id) : sel.delete(id); refresh(); };
+    const g2 = group(card);
+    for (const id of all) {
+      const r = row(albumName(id), { value: String(count(id)) });
+      const t = tickEl(sel.has(id)); r.appendChild(t); ticks.set(id, t);
+      r.onclick = () => { sel.has(id) ? sel.delete(id) : sel.add(id); refresh(); };
+      g2.appendChild(r);
+    }
+    const btns = document.createElement('div'); btns.className = 'btns';
+    const cancel = Object.assign(document.createElement('button'), { textContent: 'Annuler' });
+    cancel.onclick = () => close(null);
+    go.onclick = () => {
+      const ids = [...sel];
+      if (!state.album) localStorage.setItem('cf-feed-sel', JSON.stringify(all.every((id) => sel.has(id)) ? null : ids));
+      close(ids);
+    };
+    btns.append(cancel, go);
+    card.appendChild(btns);
+    refresh();
+  });
+}
+function feedItems(ids) {
+  const set = new Set();
+  for (const id of ids) for (const it of albumItems(id)) if (!it.pending) set.add(it);
+  return [...set];
+}
+async function startFeed() {
   if (state.selecting) setSelecting(false);
-  const items = state.album ? albumItems(state.album) : state.filter === 'albums' ? state.items : visibleItems();
-  const ready = items.filter((i) => !i.pending);
-  if (!ready.length) { toast('Rien à faire défiler ici'); return; }
+  const ids = await pickFeedAlbums();
+  if (!ids) return;
+  const items = feedItems(ids);
+  if (!items.length) { toast('Rien à faire défiler ici'); return; }
   show('feed');
   openFeed({
-    items: ready, start, fill: PREF.fill, muted: !soundOn, onSound: (on) => setSound(on),
+    items, fill: PREF.fill, muted: !soundOn, onSound: (on) => setSound(on),
     getData: (id) => store.getData(id),
     isFav: (id) => !!state.items.find((i) => i.id === id)?.fav,
     onFav: (id, on) => { const it = state.items.find((i) => i.id === id); if (it) { it.fav = on; setMeta(it); } },
     onClose: () => { show('gallery'); renderGrid(); },
+    onAlbums: () => { closeFeed(); show('gallery'); renderGrid(); startFeed(); },
   });
 }
 $('#btn-feed').onclick = () => startFeed();

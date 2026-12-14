@@ -1,6 +1,6 @@
 // Fonctionne hors connexion : les fichiers de l'appli sont gardés en cache.
 // Les photos et vidéos, elles, ne passent jamais par ici (elles restent chiffrées dans IndexedDB).
-const CACHE = 'coffre-v19';
+const CACHE = 'coffre-v20';
 const FILES = ['./', 'index.html', 'style.css', 'js/app.js', 'js/store.js', 'js/editor.js', 'js/colors.js', 'js/wheel.js', 'js/feed.js', 'js/vexport.js', 'js/vendor/mp4box.min.js', 'js/vendor/mp4-muxer.mjs', 'js/vendor/argon2.min.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
