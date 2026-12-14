@@ -3,7 +3,7 @@ import { openEditor, closeEditor, editorBusy, editorDraft, editorOpen, loadVideo
 import { openWheel, closeWheel, wheelSpinning } from './wheel.js';
 
 // Doit être identique au numéro de version.json (les deux changent à chaque mise en ligne).
-const VERSION = '8';
+const VERSION = '9';
 
 const $ = (s) => document.querySelector(s);
 const show = (id) => document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
@@ -14,7 +14,7 @@ const state = {
   selecting: false, sel: new Set(), pickFor: null,
   thumbs: new Map(), // id -> objectURL (révoquées au verrouillage)
   viewIndex: -1, viewUrl: null,
-  busy: false, suspendLock: 0, lastActive: Date.now(), hiddenAt: 0,
+  busy: false, importing: 0, suspendLock: 0, lastActive: Date.now(), hiddenAt: 0,
   lastDraft: null,
 };
 
@@ -361,10 +361,10 @@ document.addEventListener('visibilitychange', () => {
     if (state.suspendLock) return;
     $('#privacy').classList.remove('hidden'); // masque le contenu dans la liste des applis
     state.hiddenAt = Date.now();
-    if (PREF.grace === 0 && !state.busy) lockNow();
+    if (PREF.grace === 0 && !state.busy && !state.importing) lockNow();
   } else {
     checkUpdate();
-    if (!state.suspendLock && state.hiddenAt && Date.now() - state.hiddenAt > PREF.grace * 1000 && !state.busy) lockNow();
+    if (!state.suspendLock && state.hiddenAt && Date.now() - state.hiddenAt > PREF.grace * 1000 && !state.busy && !state.importing) lockNow();
     state.hiddenAt = 0;
     $('#privacy').classList.add('hidden');
   }
@@ -372,7 +372,7 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('pagehide', () => { saveResume(); });
 ['pointerdown', 'keydown', 'wheel', 'touchmove'].forEach((ev) => addEventListener(ev, () => { state.lastActive = Date.now(); }, { passive: true }));
 setInterval(() => {
-  if (!store.isUnlocked() || state.busy || state.suspendLock || editorBusy() || wheelSpinning()) return;
+  if (!store.isUnlocked() || state.busy || state.importing || state.suspendLock || editorBusy() || wheelSpinning()) return;
   const v = $('#v-stage video');
   if (v && !v.paused) { state.lastActive = Date.now(); return; }
   if (Date.now() - state.lastActive > PREF.idle * 60000) lockNow();
@@ -537,7 +537,7 @@ function renderGrid() {
   const frag = document.createDocumentFragment();
   list.forEach((it, idx) => {
     const t = document.createElement('div');
-    t.className = 'tile' + (state.sel.has(it.id) ? ' sel' : '');
+    t.className = 'tile' + (state.sel.has(it.id) ? ' sel' : '') + (it.pending ? ' pending' : '');
     t.dataset.id = it.id;
     t.innerHTML = '<img alt="" draggable="false"><span class="check"></span>';
     if (it.type.startsWith('video')) t.insertAdjacentHTML('beforeend', `<span class="badge"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8Z"/></svg>${it.duration ? fmtDur(it.duration) : ''}</span>`);
@@ -584,7 +584,7 @@ async function loadThumb(el) {
     try {
       const buf = await store.getThumb(id);
       if (!store.isUnlocked()) return;
-      if (!buf) { el.classList.add('nothumb'); const im = el.querySelector('img'); if (im) { im.removeAttribute('src'); im.classList.remove('ok'); } return; }
+      if (!buf) { if (!el.classList.contains('pending') && el.querySelector('.badge')) el.classList.add('nothumb'); const im = el.querySelector('img'); if (im) { im.removeAttribute('src'); im.classList.remove('ok'); } return; }
       url = URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' }));
       state.thumbs.set(id, url);
     } catch { return; }
@@ -766,30 +766,49 @@ for (const id of ['#file-pick', '#file-camera']) {
 }
 
 // Ajout : 2 fichiers à la fois, le fichier d'origine est gardé tel quel (aucune compression).
+// Ajout rapide : on chiffre et range le fichier d'origine tout de suite (aucune compression),
+// la vignette est fabriquée ensuite, en arrière-plan. On peut continuer à utiliser l'appli.
+let renderT = 0;
+function scheduleRender() {
+  if (renderT) return;
+  renderT = setTimeout(() => { renderT = 0; if ($('#gallery').classList.contains('active') && !state.selecting) { const y = $('#grid').scrollTop; renderGrid(); $('#grid').scrollTop = y; } else header(); }, 350);
+}
+function pill(text, pct) {
+  const p = $('#import-pill');
+  p.classList.toggle('hidden', text == null);
+  if (text != null) { p.querySelector('span').textContent = text; p.querySelector('b').style.width = Math.round(pct * 100) + '%'; }
+}
 async function importFiles(files, { fromCamera = false } = {}) {
   let ok = 0, fail = 0, doneBytes = 0;
   const into = state.album;
   const media = files.filter((f) => /^(image|video)\//.test(f.type) || /\.(heic|heif|jpe?g|png|gif|webp|mp4|mov|m4v|webm)$/i.test(f.name));
+  if (!media.length) return;
   const total = media.reduce((s, f) => s + f.size, 0) || 1;
   const live = new Map(); // octets en cours par fichier
   const paint = () => {
     const cur = doneBytes + [...live.values()].reduce((s, v) => s + v, 0);
-    busy(`Ajout ${Math.min(ok + fail + 1, media.length)} / ${media.length} · ${Math.round((cur / total) * 100)} %`, cur / total);
+    pill(`Ajout ${Math.min(ok + fail + 1, media.length)} / ${media.length} · ${Math.round((cur / total) * 100)} %`, cur / total);
   };
+  state.importing++;
   paint();
   const t0 = Date.now();
   let next = 0;
   const worker = async () => {
-    while (next < media.length) {
+    while (next < media.length && store.isUnlocked()) {
       const i = next++;
       const f = media[i];
       try {
         const type = f.type || (/\.(mp4|mov|m4v|webm)$/i.test(f.name) ? 'video/mp4' : 'image/jpeg');
-        const info = await makeThumb(f, type);
-        await store.addItem({
+        const meta = {
           name: f.name, type, size: f.size, date: f.lastModified || Date.now(), added: t0 + (media.length - i),
-          w: info.w, h: info.h, duration: info.duration || 0, fav: false, albums: into ? [into] : [], thumbOk: !!info.thumb,
-        }, f, info.thumb, undefined, (b) => { live.set(i, b); paint(); });
+          w: 0, h: 0, duration: 0, fav: false, albums: into ? [into] : [], thumbOk: false, pending: true,
+        };
+        const id = await store.addItem(meta, f, null, undefined, (b) => { live.set(i, b); paint(); });
+        const it = { id, ...meta };
+        state.items.push(it);
+        state.items.sort((x, y) => (y.added || 0) - (x.added || 0));
+        scheduleRender();
+        queueThumb(it, f);
         ok++;
       } catch (err) {
         console.error(err); fail++;
@@ -797,13 +816,55 @@ async function importFiles(files, { fromCamera = false } = {}) {
       live.delete(i); doneBytes += f.size; paint();
     }
   };
-  await Promise.all([worker(), worker()]);
-  busy(null);
+  try { await Promise.all([worker(), worker()]); } finally { state.importing--; pill(null); }
   if (ok) markChanged();
-  await refresh();
+  scheduleRender();
   if (ok) toast(`${plural(ok, 'élément')} ajouté${ok > 1 ? 's' : ''} en qualité d’origine` + (fail ? ` · ${plural(fail, 'échec')}` : ''));
   else if (fail) toast("Impossible d'ajouter ces fichiers");
   if (ok && !fromCamera && ls('cf-tip-gallery', '1') === '1') galleryTip(ok);
+}
+
+// File d'attente des vignettes (une à la fois, en arrière-plan).
+const thumbJobs = [];
+const thumbQueued = new Set();
+let thumbRunning = false;
+function queueThumb(it, file = null) {
+  if (thumbQueued.has(it.id)) return;
+  thumbQueued.add(it.id);
+  thumbJobs.push({ it, file });
+  runThumbs();
+}
+async function runThumbs() {
+  if (thumbRunning) return;
+  thumbRunning = true;
+  try {
+    while (thumbJobs.length && store.isUnlocked()) {
+      const { it, file } = thumbJobs.shift();
+      try { await buildThumb(it, file); } catch (e) { console.error(e); }
+      thumbQueued.delete(it.id);
+    }
+  } finally {
+    thumbRunning = false;
+    if (!store.isUnlocked()) { thumbJobs.length = 0; thumbQueued.clear(); }
+  }
+}
+async function buildThumb(it, file) {
+  let src = file;
+  if (!src) { // appli fermée avant la vignette : on repart du fichier chiffré
+    const blob = await store.getData(it.id).catch(() => null);
+    if (!blob || !store.isUnlocked()) return;
+    src = new Blob([blob], { type: it.type });
+  }
+  const info = await makeThumb(src, it.type).catch(() => ({}));
+  if (!store.isUnlocked()) return;
+  await store.updateThumb(it.id, info.thumb || null);
+  if (info.w) { it.w = info.w; it.h = info.h; }
+  if (info.duration) it.duration = info.duration;
+  if (info.thumb) it.thumbOk = true; else it.thumbV = 2;
+  delete it.pending;
+  const { id, ...meta } = it;
+  await store.updateMeta(id, meta);
+  refreshTile(it.id);
 }
 
 // Les fichiers choisis dans la galerie y sont toujours : on explique comment les y retirer.
@@ -844,7 +905,7 @@ function darkness(canvas) {
 }
 const isDark = (canvas) => { const { mean, max } = darkness(canvas); return mean < 14 && max < 40; };
 
-function waitFrame(v, ms = 1500) {
+function waitFrame(v, ms = 900) {
   return new Promise((res) => {
     const to = setTimeout(res, ms);
     if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => { clearTimeout(to); res(); });
@@ -853,16 +914,16 @@ function waitFrame(v, ms = 1500) {
 }
 async function grabVideoFrame(v) {
   const d = isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
-  const times = d ? [Math.min(1, d * 0.1), d * 0.3, d * 0.5, d * 0.75] : [0];
+  const times = d ? [Math.min(0.5, d * 0.1), d * 0.35, d * 0.65] : [0];
   const W = v.videoWidth, H = v.videoHeight;
   if (!W || !H) return null;
   const k = Math.min(1, 480 / Math.min(W, H));
   let best = null, bestMean = -1;
   v.muted = true;
   for (const t of times) {
-    await new Promise((r) => { const to = setTimeout(r, 3000); v.onseeked = () => { clearTimeout(to); r(); }; v.currentTime = t; });
+    await new Promise((r) => { const to = setTimeout(r, 2000); v.onseeked = () => { clearTimeout(to); r(); }; v.currentTime = t; });
     try {
-      await Promise.race([v.play(), new Promise((_, rej) => setTimeout(() => rej(new Error('lent')), 3000))]);
+      await Promise.race([v.play(), new Promise((_, rej) => setTimeout(() => rej(new Error('lent')), 2000))]);
       await waitFrame(v); v.pause();
     } catch { v.pause(); await waitFrame(v, 400); }
     const c = document.createElement('canvas');
@@ -884,6 +945,8 @@ async function repairVideoThumbs() {
   try {
     for (const it of [...state.items]) {
       if (!store.isUnlocked()) break;
+      if (thumbQueued.has(it.id)) continue;
+      if (it.pending) { queueThumb(it); continue; } // ajout interrompu
       if (!it.type.startsWith('video') || (it.thumbOk && it.duration) || it.thumbV === 2) continue;
       let ok = false;
       const buf = await store.getThumb(it.id).catch(() => null);
@@ -891,19 +954,8 @@ async function repairVideoThumbs() {
         const bmp = await createImageBitmap(new Blob([buf], { type: 'image/jpeg' })).catch(() => null);
         if (bmp) { const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height; c.getContext('2d').drawImage(bmp, 0, 0); ok = !isDark(c); bmp.close?.(); }
       }
-      if (!ok) {
-        const blob = await store.getData(it.id).catch(() => null);
-        if (!blob || !store.isUnlocked()) continue;
-        const info = await makeThumb(new Blob([blob], { type: it.type }), it.type);
-        if (!store.isUnlocked()) break;
-        await store.updateThumb(it.id, info.thumb); // sans image valable : icône au lieu du noir
-        if (info.duration) { it.duration = info.duration; it.w = info.w; it.h = info.h; }
-        ok = !!info.thumb;
-        refreshTile(it.id);
-      }
-      if (ok) it.thumbOk = true; else it.thumbV = 2; // on ne réessaie pas à chaque ouverture
-      { const { id, ...meta } = it; await store.updateMeta(id, meta); }
-      await new Promise((r) => setTimeout(r, 50));
+      if (ok) { it.thumbOk = true; const { id, ...meta } = it; await store.updateMeta(id, meta); }
+      else queueThumb(it);
     }
   } finally { repairing = false; }
 }
@@ -920,6 +972,7 @@ function refreshTile(id) {
   const u = state.thumbs.get(id); if (u) URL.revokeObjectURL(u);
   state.thumbs.delete(id);
   const it = state.items.find((x) => x.id === id);
+  document.querySelectorAll(`[data-id="${id}"]`).forEach((el) => el.classList.remove('pending'));
   if (it?.duration) document.querySelectorAll(`.tile[data-id="${id}"] .badge`).forEach((b) => { b.lastChild.textContent = fmtDur(it.duration); });
   document.querySelectorAll(`[data-id="${id}"]`).forEach((el) => { el.classList.remove('nothumb'); loadThumb(el); });
 }
