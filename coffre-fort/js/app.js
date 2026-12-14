@@ -4,7 +4,7 @@ import { openWheel, closeWheel, wheelSpinning } from './wheel.js';
 import { openFeed, closeFeed, feedPlaying } from './feed.js';
 
 // Doit être identique au numéro de version.json (les deux changent à chaque mise en ligne).
-const VERSION = '18';
+const VERSION = '19';
 
 const $ = (s) => document.querySelector(s);
 const show = (id) => document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
