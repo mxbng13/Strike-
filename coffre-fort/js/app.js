@@ -4,7 +4,7 @@ import { openWheel, closeWheel, wheelSpinning } from './wheel.js';
 import { openFeed, closeFeed, feedPlaying } from './feed.js';
 
 // Doit être identique au numéro de version.json (les deux changent à chaque mise en ligne).
-const VERSION = '21';
+const VERSION = '22';
 
 const $ = (s) => document.querySelector(s);
 const show = (id) => document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
@@ -35,7 +35,7 @@ const PREF = {
   get idle() { return +ls('cf-idle', 3); }, set idle(v) { localStorage.setItem('cf-idle', v); },
   get grace() { return +ls('cf-grace', 0); }, set grace(v) { localStorage.setItem('cf-grace', v); },
   get loop() { return ls('cf-loop', '1') === '1'; }, set loop(v) { localStorage.setItem('cf-loop', v ? '1' : '0'); },
-  get fill() { return ls('cf-fill2', '1') === '1'; }, set fill(v) { localStorage.setItem('cf-fill2', v ? '1' : '0'); },
+  get fill() { return false; }, set fill(v) { /* l'image est toujours affichée en entier */ },
   get wipe() { return ls('cf-wipe', '0') === '1'; }, set wipe(v) { localStorage.setItem('cf-wipe', v ? '1' : '0'); },
 };
 // Sauvegarde : date de la dernière, date du dernier changement, fréquence du rappel (jours, 0 = jamais)
@@ -1431,6 +1431,7 @@ async function startEditor(it, draft = null) {
     await openEditor({
       item: it, blob, ui, draft,
       onSave: async (res) => { await saveEdit(it, res); saved = true; },
+      onRestore: it.origMeta ? async () => { await restoreOriginal(it); saved = true; } : null,
       onClose: () => {
         clearDraft(); show('gallery');
         // Après l'enregistrement, on revoit tout de suite la photo / vidéo modifiée.
@@ -1446,6 +1447,26 @@ async function startEditor(it, draft = null) {
   } finally { busy(null); }
 }
 
+async function restoreOriginal(it) {
+  busy("Retour à l'original…");
+  try {
+    const om = it.origMeta;
+    const data = await store.getData(store.origId(it.id));
+    if (!data) throw new Error("L'original n'existe plus");
+    const blob = new Blob([data], { type: om.type });
+    const info = await makeThumb(blob, om.type);
+    const meta = { ...it, ...om, duration: om.duration || info.duration || 0 };
+    delete meta.id; delete meta.origMeta;
+    await store.restoreOriginal(it.id, meta, info.thumb);
+    const u = state.thumbs.get(it.id); if (u) URL.revokeObjectURL(u); state.thumbs.delete(it.id);
+    clearViewCache();
+    await clearDraft();
+    markChanged();
+    await refresh();
+    toast('Original rétabli');
+  } finally { busy(null); }
+}
+
 async function saveEdit(orig, res) {
   busy('Chiffrement…');
   const info = await makeThumb(res.blob, res.type);
@@ -1458,6 +1479,10 @@ async function saveEdit(orig, res) {
   };
   delete meta.id;
   if (res.mode === 'replace') {
+    // On garde l'original (une seule fois : le tout premier) pour pouvoir y revenir.
+    if (!orig.origMeta && await store.keepOriginal(orig.id)) {
+      meta.origMeta = { name: orig.name, type: orig.type, size: orig.size, w: orig.w, h: orig.h, duration: orig.duration || 0 };
+    }
     await store.replaceItem(orig.id, meta, buf, info.thumb);
     const u = state.thumbs.get(orig.id); if (u) URL.revokeObjectURL(u); state.thumbs.delete(orig.id);
   } else {

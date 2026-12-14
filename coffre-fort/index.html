@@ -86,7 +86,7 @@
       <button id="v-back" class="icon" aria-label="Retour"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
       <div class="title-block center"><strong id="v-date"></strong><span id="v-info"></span></div>
       <button id="v-loop" class="icon" aria-label="Lecture en boucle"><svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg></button>
-      <button id="v-fill" class="icon" aria-label="Remplir l'écran"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      <button id="v-fill" class="icon hidden" aria-label="Remplir l'écran"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       <button id="v-fav" class="icon" aria-label="Favori"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-9.2-9A5 5 0 0 1 12 6a5 5 0 0 1 9.2 5C19 15.6 12 20 12 20Z"/></svg></button>
     </header>
     <div id="v-stage" class="v-stage"></div>
@@ -112,7 +112,7 @@
   <section id="editor" class="screen dark">
     <header class="topbar">
       <button id="e-cancel" class="txt">Annuler</button>
-      <div class="title-block center"><strong id="e-title">Modifier</strong></div>
+      <div class="title-block center"><strong id="e-title">Modifier</strong><button id="e-orig" class="e-orig hidden">↺ Revenir à l’original</button></div>
       <button id="e-save" class="txt accent">Enregistrer</button>
     </header>
     <div id="e-stage" class="e-stage">
