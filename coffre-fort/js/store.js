@@ -188,13 +188,18 @@ export async function addItem(meta, data, thumbBuf, id = crypto.randomUUID(), on
   const n = Math.max(1, Math.ceil(blob.size / CHUNK));
   const old = await get('blobs', id);
   let next = blob.slice(0, CHUNK).arrayBuffer();
+  let batch = [];
   for (let i = 0; i < n; i++) {
     const buf = await next;
     if (i + 1 < n) next = blob.slice((i + 1) * CHUNK, (i + 2) * CHUNK).arrayBuffer(); // lecture du morceau suivant en parallèle
     const e = await encrypt(buf);
-    const t = tx(['chunks'], 'readwrite');
-    t.objectStore('chunks').put({ iv: e.iv, data: e.data }, `${id}:${i}`);
-    await done(t);
+    batch.push([`${id}:${i}`, { iv: e.iv, data: e.data }]);
+    if (batch.length === 4 || i === n - 1) { // 16 Mo par écriture : moins d'allers-retours avec le stockage
+      const t = tx(['chunks'], 'readwrite');
+      for (const [k, v] of batch) t.objectStore('chunks').put(v, k);
+      await done(t);
+      batch = [];
+    }
     onProgress?.(Math.min(blob.size, (i + 1) * CHUNK), blob.size);
   }
   const m = await encJSON(meta);

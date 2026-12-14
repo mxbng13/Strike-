@@ -475,7 +475,7 @@ export function loadVideo(url, { muted = true } = {}) {
     };
     const timer = setTimeout(() => finish(false), 20000);
     // pas de nouvelles après 2,5 s : on la lance un instant (sans le son) pour forcer le chargement
-    const kick = setTimeout(() => { v.play().then(() => v.pause()).catch(() => {}); }, 2500);
+    const kick = setTimeout(() => { v.play().then(() => v.pause()).catch(() => {}); }, 800);
     v.onerror = () => finish(false);
     const ready = () => {
       if (settled || !v.videoWidth) return;
