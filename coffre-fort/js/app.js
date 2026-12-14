@@ -3,7 +3,7 @@ import { openEditor, closeEditor, editorBusy, editorDraft, editorOpen, loadVideo
 import { openWheel, closeWheel, wheelSpinning } from './wheel.js';
 
 // Doit être identique au numéro de version.json (les deux changent à chaque mise en ligne).
-const VERSION = '15';
+const VERSION = '16';
 
 const $ = (s) => document.querySelector(s);
 const show = (id) => document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
@@ -495,7 +495,7 @@ async function setMeta(it) {
   markChanged();
 }
 async function saveAlbums() { await store.saveAlbums(state.albums); markChanged(); }
-// Un album « récent » (ouvert ou modifié) remonte en haut de la page des albums.
+// Un album modifié (photos ajoutées / retirées, renommé) remonte en haut. Juste l'ouvrir ne change rien.
 const albumTime = (a) => a.used || a.created || 0;
 const sortedAlbums = () => [...state.albums].sort((a, b) => albumTime(b) - albumTime(a));
 function touchAlbum(id) {
@@ -745,7 +745,6 @@ async function newAlbum() {
   return a.id;
 }
 function openAlbum(id) {
-  touchAlbum(id);
   state.album = id; state.filter = 'albums';
   renderGrid(); $('#grid').scrollTop = 0; saveResume();
 }
