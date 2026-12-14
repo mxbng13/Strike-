@@ -3,7 +3,7 @@ import { openEditor, closeEditor, editorBusy, editorDraft, editorOpen, loadVideo
 import { openWheel, closeWheel, wheelSpinning } from './wheel.js';
 
 // Doit être identique au numéro de version.json (les deux changent à chaque mise en ligne).
-const VERSION = '6';
+const VERSION = '7';
 
 const $ = (s) => document.querySelector(s);
 const show = (id) => document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
@@ -293,6 +293,7 @@ async function enterVault() {
   show('gallery');
   await refresh();
   await resume();
+  setTimeout(repairVideoThumbs, 1500);
   remindBackup();
 }
 
@@ -582,7 +583,8 @@ async function loadThumb(el) {
   if (!url) {
     try {
       const buf = await store.getThumb(id);
-      if (!buf || !store.isUnlocked()) return;
+      if (!store.isUnlocked()) return;
+      if (!buf) { el.classList.add('nothumb'); const im = el.querySelector('img'); if (im) { im.removeAttribute('src'); im.classList.remove('ok'); } return; }
       url = URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' }));
       state.thumbs.set(id, url);
     } catch { return; }
@@ -786,7 +788,7 @@ async function importFiles(files, { fromCamera = false } = {}) {
         const info = await makeThumb(f, type);
         await store.addItem({
           name: f.name, type, size: f.size, date: f.lastModified || Date.now(), added: t0 + (media.length - i),
-          w: info.w, h: info.h, duration: info.duration || 0, fav: false, albums: into ? [into] : [],
+          w: info.w, h: info.h, duration: info.duration || 0, fav: false, albums: into ? [into] : [], thumbOk: !!info.thumb,
         }, f, info.thumb, undefined, (b) => { live.set(i, b); paint(); });
         ok++;
       } catch (err) {
@@ -827,6 +829,95 @@ function galleryTip(n) {
   });
 }
 
+// ---------- Vignettes de vidéos ----------
+// Sur iPhone, une vidéo qu'on « avance » sans la lire n'affiche souvent rien : l'image capturée est noire.
+// On la lit donc un court instant (sans le son), puis on vérifie que l'image n'est pas noire ;
+// sinon on essaie plus loin dans la vidéo.
+function darkness(canvas) {
+  const s = document.createElement('canvas'); s.width = s.height = 24;
+  const c = s.getContext('2d', { willReadFrequently: true });
+  c.drawImage(canvas, 0, 0, 24, 24);
+  const d = c.getImageData(0, 0, 24, 24).data;
+  let sum = 0, max = 0;
+  for (let i = 0; i < d.length; i += 4) { const l = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; sum += l; if (l > max) max = l; }
+  return { mean: sum / (d.length / 4), max };
+}
+const isDark = (canvas) => { const { mean, max } = darkness(canvas); return mean < 14 && max < 40; };
+
+function waitFrame(v, ms = 1500) {
+  return new Promise((res) => {
+    const to = setTimeout(res, ms);
+    if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => { clearTimeout(to); res(); });
+    else v.addEventListener('timeupdate', () => { clearTimeout(to); res(); }, { once: true });
+  });
+}
+async function grabVideoFrame(v) {
+  const d = isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+  const times = d ? [Math.min(1, d * 0.1), d * 0.3, d * 0.5, d * 0.75] : [0];
+  const W = v.videoWidth, H = v.videoHeight;
+  if (!W || !H) return null;
+  const k = Math.min(1, 480 / Math.min(W, H));
+  let best = null, bestMean = -1;
+  v.muted = true;
+  for (const t of times) {
+    await new Promise((r) => { const to = setTimeout(r, 3000); v.onseeked = () => { clearTimeout(to); r(); }; v.currentTime = t; });
+    try { await v.play(); await waitFrame(v); v.pause(); } catch { await waitFrame(v, 400); }
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(W * k)); c.height = Math.max(1, Math.round(H * k));
+    try { c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); } catch { continue; }
+    if (!isDark(c)) return c;
+    const m = darkness(c).mean;
+    if (m > bestMean) { bestMean = m; best = c; }
+  }
+  v.pause();
+  return bestMean > 3 ? best : null; // vidéo vraiment sombre : on garde la moins noire ; sinon pas de vignette
+}
+
+// Répare en arrière-plan les vignettes de vidéos noires ou absentes (ajoutées avant ce correctif).
+let repairing = false;
+async function repairVideoThumbs() {
+  if (repairing) return;
+  repairing = true;
+  try {
+    for (const it of [...state.items]) {
+      if (!store.isUnlocked()) break;
+      if (!it.type.startsWith('video') || it.thumbOk || it.thumbTried) continue;
+      let ok = false;
+      const buf = await store.getThumb(it.id).catch(() => null);
+      if (buf) {
+        const bmp = await createImageBitmap(new Blob([buf], { type: 'image/jpeg' })).catch(() => null);
+        if (bmp) { const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height; c.getContext('2d').drawImage(bmp, 0, 0); ok = !isDark(c); bmp.close?.(); }
+      }
+      if (!ok) {
+        const blob = await store.getData(it.id).catch(() => null);
+        if (!blob || !store.isUnlocked()) continue;
+        const info = await makeThumb(new Blob([blob], { type: it.type }), it.type);
+        if (!store.isUnlocked()) break;
+        await store.updateThumb(it.id, info.thumb); // sans image valable : icône au lieu du noir
+        refreshTile(it.id);
+        ok = !!info.thumb;
+      }
+      if (ok) it.thumbOk = true; else it.thumbTried = true; // on ne réessaie pas à chaque ouverture
+      { const { id, ...meta } = it; await store.updateMeta(id, meta); }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  } finally { repairing = false; }
+}
+async function setVideoThumb(it, canvasSrc) {
+  const toBuf = (c) => new Promise((r) => c.toBlob((b) => r(b ? b.arrayBuffer() : null), 'image/jpeg', 0.8));
+  const buf = await toBuf(canvasSrc);
+  if (!buf || !store.isUnlocked()) return;
+  await store.updateThumb(it.id, buf);
+  it.thumbOk = true;
+  const { id, ...meta } = it; await store.updateMeta(id, meta);
+  refreshTile(it.id);
+}
+function refreshTile(id) {
+  const u = state.thumbs.get(id); if (u) URL.revokeObjectURL(u);
+  state.thumbs.delete(id);
+  document.querySelectorAll(`[data-id="${id}"]`).forEach((el) => { el.classList.remove('nothumb'); loadThumb(el); });
+}
+
 // Vignette JPEG (max 480 px) + dimensions et durée.
 async function makeThumb(blob, type) {
   const MAX = 480;
@@ -841,9 +932,8 @@ async function makeThumb(blob, type) {
     const url = URL.createObjectURL(blob);
     try {
       const v = await loadVideo(url);
-      const t = Math.min(1, (v.duration || 0) / 3);
-      await new Promise((r) => { const to = setTimeout(r, 4000); v.onseeked = () => { clearTimeout(to); r(); }; v.currentTime = t; });
-      const out = { w: v.videoWidth, h: v.videoHeight, duration: v.duration, thumb: await toJpeg(v, v.videoWidth, v.videoHeight) };
+      const frame = await grabVideoFrame(v);
+      const out = { w: v.videoWidth, h: v.videoHeight, duration: v.duration, thumb: frame ? await toJpeg(frame, frame.width, frame.height) : null };
       v.removeAttribute('src'); v.load();
       return out;
     } catch {
@@ -934,6 +1024,19 @@ async function openViewer(index, { noFullscreen = false } = {}) {
     stage.innerHTML = ''; stage.appendChild(v);
     bindVideoControls(v);
     v.play().catch(() => { v.muted = true; v.play().catch(() => {}); syncVideoUi(v); });
+    // La vidéo s'affiche vraiment ici : si sa vignette est noire, on en prend une meilleure.
+    if (!it.thumbOk) {
+      const grab = () => {
+        if (v.currentTime < 0.3 || !v.videoWidth) return;
+        v.removeEventListener('timeupdate', grab);
+        const k = Math.min(1, 480 / Math.min(v.videoWidth, v.videoHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+        try { c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); } catch { return; }
+        if (!isDark(c)) setVideoThumb(it, c);
+      };
+      v.addEventListener('timeupdate', grab);
+    }
   } else {
     const img = new Image();
     img.alt = ''; img.src = url;

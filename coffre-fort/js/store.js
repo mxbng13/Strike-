@@ -208,6 +208,16 @@ export async function addItem(meta, data, thumbBuf, id = crypto.randomUUID(), on
   return id;
 }
 
+export async function updateThumb(id, thumbBuf) { // null : retire la vignette
+  const r = await get('items', id);
+  if (!r) return;
+  const th = thumbBuf ? await encrypt(thumbBuf) : null;
+  r.tiv = th?.iv || null; r.thumb = th?.data || null;
+  const t = tx(['items'], 'readwrite');
+  t.objectStore('items').put(r);
+  await done(t);
+}
+
 export async function updateMeta(id, meta) {
   const r = await get('items', id);
   if (!r) return;
