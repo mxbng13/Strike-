@@ -359,3 +359,7 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bord
 #viewer .v-stage { bottom: 0; }
 #viewer .v-stage .media { transform-origin: 50% 50%; }
 #viewer .v-stage img { -webkit-user-drag: none; user-select: none; -webkit-touch-callout: none; }
+
+/* v14 : album par défaut « Général » */
+.album-card.default .cover { box-shadow: inset 0 0 0 2px var(--accent); }
+.album-card.default strong { color: var(--accent); }
