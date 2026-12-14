@@ -1,9 +1,10 @@
 import * as store from './store.js';
 import { openEditor, closeEditor, editorBusy, editorDraft, editorOpen, loadVideo } from './editor.js';
 import { openWheel, closeWheel, wheelSpinning } from './wheel.js';
+import { openFeed, closeFeed, feedPlaying } from './feed.js';
 
 // Doit être identique au numéro de version.json (les deux changent à chaque mise en ligne).
-const VERSION = '16';
+const VERSION = '17';
 
 const $ = (s) => document.querySelector(s);
 const show = (id) => document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
@@ -307,6 +308,7 @@ async function lockNow() {
   await saveDraft(true);
   saveResume();
   await closeWheel();
+  closeFeed();
   closeEditor();
   closeViewer(true);
   clearViewCache();
@@ -375,7 +377,7 @@ addEventListener('pagehide', () => { saveResume(); });
 setInterval(() => {
   if (!store.isUnlocked() || state.busy || state.importing || state.suspendLock || editorBusy() || wheelSpinning()) return;
   const v = $('#v-stage video');
-  if (v && !v.paused) { state.lastActive = Date.now(); return; }
+  if ((v && !v.paused) || feedPlaying()) { state.lastActive = Date.now(); return; }
   if (Date.now() - state.lastActive > PREF.idle * 60000) lockNow();
 }, 10000);
 
@@ -454,6 +456,24 @@ async function startWheel() {
   saveResume();
 }
 $('#btn-wheel').onclick = () => startWheel();
+
+// ---------- Défilement à l'infini ----------
+// Dans un album : les photos de l'album ; sinon ce qui est affiché (tout, photos, vidéos, favoris).
+function startFeed(start = null) {
+  if (state.selecting) setSelecting(false);
+  const items = state.album ? albumItems(state.album) : state.filter === 'albums' ? state.items : visibleItems();
+  const ready = items.filter((i) => !i.pending);
+  if (!ready.length) { toast('Rien à faire défiler ici'); return; }
+  show('feed');
+  openFeed({
+    items: ready, start, fill: PREF.fill,
+    getData: (id) => store.getData(id),
+    isFav: (id) => !!state.items.find((i) => i.id === id)?.fav,
+    onFav: (id, on) => { const it = state.items.find((i) => i.id === id); if (it) { it.fav = on; setMeta(it); } },
+    onClose: () => { show('gallery'); renderGrid(); },
+  });
+}
+$('#btn-feed').onclick = () => startFeed();
 $('#w-back').onclick = async () => { await closeWheel(); show('gallery'); saveResume(); };
 
 // ---------- Données ----------
@@ -516,6 +536,7 @@ function header() {
   $('#btn-album-menu').classList.toggle('hidden', !inAlbum || picking || isDefault(state.album));
   $('#btn-settings').classList.toggle('hidden', inAlbum || picking);
   $('#btn-wheel').classList.toggle('hidden', inAlbum || picking);
+  $('#btn-feed').classList.toggle('hidden', picking);
   $('#btn-select').classList.toggle('hidden', albumList || picking);
   $('#filters').classList.toggle('hidden', inAlbum || picking);
   $('#fab').classList.toggle('hidden', picking);
@@ -1152,7 +1173,7 @@ async function imageUrl(it) {
 function preloadAround(index) {
   const list = visibleItems();
   for (const j of [index + 1, index - 1]) {
-    const it = list[j];
+    const it = list[((j % list.length) + list.length) % list.length];
     if (it && it.type.startsWith('image') && !viewCache.has(it.id)) imageUrl(it).catch(() => {});
   }
 }
@@ -1189,8 +1210,8 @@ async function openViewer(index, { noFullscreen = false, dir = 0 } = {}) {
   $('#v-date').textContent = d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
   $('#v-info').textContent = [it.w && it.h ? `${it.w}×${it.h}` : '', fmtSize(it.size), isVideo ? fmtDur(it.duration) : ''].filter(Boolean).join(' · ');
   $('#v-fav').classList.toggle('on', !!it.fav);
-  $('#v-prev').style.visibility = index > 0 ? '' : 'hidden';
-  $('#v-next').style.visibility = index < list.length - 1 ? '' : 'hidden';
+  $('#v-prev').style.visibility = list.length > 1 ? '' : 'hidden';
+  $('#v-next').style.visibility = list.length > 1 ? '' : 'hidden';
   if (ready) { preloadAround(index); return; }
   if (!isVideo) {
     let url;
@@ -1268,8 +1289,9 @@ function closeViewer(silent) {
 const currentItem = () => (state.viewIndex >= 0 ? visibleItems()[state.viewIndex] : null);
 
 $('#v-back').onclick = () => closeViewer();
-$('#v-prev').onclick = () => openViewer(state.viewIndex - 1);
-$('#v-next').onclick = () => openViewer(state.viewIndex + 1);
+const wrapIndex = (i) => { const n = visibleItems().length; return ((i % n) + n) % n; };
+$('#v-prev').onclick = () => openViewer(wrapIndex(state.viewIndex - 1), { dir: -1 });
+$('#v-next').onclick = () => openViewer(wrapIndex(state.viewIndex + 1), { dir: 1 });
 $('#v-fill').onclick = () => toggleFill();
 function toggleFill() {
   PREF.fill = !PREF.fill;
@@ -1471,7 +1493,7 @@ $('#v-bigplay').onclick = (e) => { e.stopPropagation(); togglePlay(); };
       applyZoom(false);
     } else if (mode === 'h') {
       const list = visibleItems();
-      const edge = (dx > 0 && state.viewIndex === 0) || (dx < 0 && state.viewIndex === list.length - 1);
+      const edge = list.length < 2; // on tourne en boucle : plus de bord, sauf s'il n'y a qu'une photo
       setT(edge ? dx * 0.3 : dx, 0, 1);
     } else if (mode === 'v') {
       const k = Math.min(1, dy / 400);
@@ -1498,7 +1520,7 @@ $('#v-bigplay').onclick = (e) => { e.stopPropagation(); togglePlay(); };
     const back = () => { if (m) { m.style.transition = 'transform .22s cubic-bezier(.2,.8,.2,1)'; m.style.transform = z > 1.01 ? `translate(${px}px, ${py}px) scale(${z})` : ''; } viewer.style.background = ''; };
     if (mode === 'h') {
       const list = visibleItems();
-      const next = state.viewIndex + (dx < 0 ? 1 : -1);
+      const next = list.length > 1 ? wrapIndex(state.viewIndex + (dx < 0 ? 1 : -1)) : -1;
       const fast = Math.abs(dx) / Math.max(dt, 1) > 0.4;
       if ((Math.abs(dx) > innerWidth * 0.25 || (fast && Math.abs(dx) > 30)) && next >= 0 && next < list.length) {
         if (m) { m.style.transition = 'transform .16s ease-out, opacity .16s'; m.style.transform = `translateX(${dx < 0 ? -innerWidth : innerWidth}px)`; m.style.opacity = '0'; }
