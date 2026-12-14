@@ -308,3 +308,6 @@ input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bord
 .tile.nothumb { background: linear-gradient(135deg, #2a3045, #1a1d27); }
 .tile.nothumb::before { content: ""; position: absolute; inset: 0; margin: auto; width: 34px; height: 34px; border-radius: 50%;
   background: #ffffff22 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 7v10l8-5Z' fill='white'/%3E%3C/svg%3E") center/20px no-repeat; }
+/* L'image d'une case ne peut plus agrandir la case (cases déformées sur iPhone) */
+.tile { aspect-ratio: auto; height: 0; padding-bottom: 100%; }
+.tile img { position: absolute; inset: 0; }

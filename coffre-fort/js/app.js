@@ -3,7 +3,7 @@ import { openEditor, closeEditor, editorBusy, editorDraft, editorOpen, loadVideo
 import { openWheel, closeWheel, wheelSpinning } from './wheel.js';
 
 // Doit être identique au numéro de version.json (les deux changent à chaque mise en ligne).
-const VERSION = '7';
+const VERSION = '8';
 
 const $ = (s) => document.querySelector(s);
 const show = (id) => document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
@@ -540,7 +540,7 @@ function renderGrid() {
     t.className = 'tile' + (state.sel.has(it.id) ? ' sel' : '');
     t.dataset.id = it.id;
     t.innerHTML = '<img alt="" draggable="false"><span class="check"></span>';
-    if (it.type.startsWith('video')) t.insertAdjacentHTML('beforeend', `<span class="badge"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8Z"/></svg>${fmtDur(it.duration)}</span>`);
+    if (it.type.startsWith('video')) t.insertAdjacentHTML('beforeend', `<span class="badge"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8Z"/></svg>${it.duration ? fmtDur(it.duration) : ''}</span>`);
     if (it.fav) t.insertAdjacentHTML('beforeend', `<span class="fav">${HEART}</span>`);
     t.onclick = () => { if (state.selecting) toggleSel(it.id, t); else openViewer(idx); };
     let press;
@@ -861,7 +861,10 @@ async function grabVideoFrame(v) {
   v.muted = true;
   for (const t of times) {
     await new Promise((r) => { const to = setTimeout(r, 3000); v.onseeked = () => { clearTimeout(to); r(); }; v.currentTime = t; });
-    try { await v.play(); await waitFrame(v); v.pause(); } catch { await waitFrame(v, 400); }
+    try {
+      await Promise.race([v.play(), new Promise((_, rej) => setTimeout(() => rej(new Error('lent')), 3000))]);
+      await waitFrame(v); v.pause();
+    } catch { v.pause(); await waitFrame(v, 400); }
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(W * k)); c.height = Math.max(1, Math.round(H * k));
     try { c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); } catch { continue; }
@@ -881,10 +884,10 @@ async function repairVideoThumbs() {
   try {
     for (const it of [...state.items]) {
       if (!store.isUnlocked()) break;
-      if (!it.type.startsWith('video') || it.thumbOk || it.thumbTried) continue;
+      if (!it.type.startsWith('video') || (it.thumbOk && it.duration) || it.thumbV === 2) continue;
       let ok = false;
       const buf = await store.getThumb(it.id).catch(() => null);
-      if (buf) {
+      if (buf && it.duration) {
         const bmp = await createImageBitmap(new Blob([buf], { type: 'image/jpeg' })).catch(() => null);
         if (bmp) { const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height; c.getContext('2d').drawImage(bmp, 0, 0); ok = !isDark(c); bmp.close?.(); }
       }
@@ -894,10 +897,11 @@ async function repairVideoThumbs() {
         const info = await makeThumb(new Blob([blob], { type: it.type }), it.type);
         if (!store.isUnlocked()) break;
         await store.updateThumb(it.id, info.thumb); // sans image valable : icône au lieu du noir
-        refreshTile(it.id);
+        if (info.duration) { it.duration = info.duration; it.w = info.w; it.h = info.h; }
         ok = !!info.thumb;
+        refreshTile(it.id);
       }
-      if (ok) it.thumbOk = true; else it.thumbTried = true; // on ne réessaie pas à chaque ouverture
+      if (ok) it.thumbOk = true; else it.thumbV = 2; // on ne réessaie pas à chaque ouverture
       { const { id, ...meta } = it; await store.updateMeta(id, meta); }
       await new Promise((r) => setTimeout(r, 50));
     }
@@ -915,6 +919,8 @@ async function setVideoThumb(it, canvasSrc) {
 function refreshTile(id) {
   const u = state.thumbs.get(id); if (u) URL.revokeObjectURL(u);
   state.thumbs.delete(id);
+  const it = state.items.find((x) => x.id === id);
+  if (it?.duration) document.querySelectorAll(`.tile[data-id="${id}"] .badge`).forEach((b) => { b.lastChild.textContent = fmtDur(it.duration); });
   document.querySelectorAll(`[data-id="${id}"]`).forEach((el) => { el.classList.remove('nothumb'); loadThumb(el); });
 }
 
@@ -929,6 +935,26 @@ async function makeThumb(blob, type) {
     return new Promise((r) => c.toBlob((b) => r(b ? b.arrayBuffer() : null), 'image/jpeg', 0.8));
   };
   if (type.startsWith('video')) {
+    // une vidéo à la fois (l'iPhone n'aime pas décoder plusieurs vidéos en même temps)
+    const prev = videoQueue;
+    let release;
+    videoQueue = new Promise((r) => { release = r; });
+    await prev;
+    try { return await videoThumb(blob); } finally { release(); }
+  }
+  return imageThumb(blob, MAX, toJpeg);
+}
+let videoQueue = Promise.resolve();
+async function videoThumb(blob) {
+  const MAX = 480;
+  const toJpeg = (src, w, h) => {
+    const k = Math.min(1, MAX / Math.min(w, h));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    return new Promise((r) => c.toBlob((b) => r(b ? b.arrayBuffer() : null), 'image/jpeg', 0.8));
+  };
+  {
     const url = URL.createObjectURL(blob);
     try {
       const v = await loadVideo(url);
@@ -940,6 +966,8 @@ async function makeThumb(blob, type) {
       return { w: 0, h: 0, duration: 0, thumb: null };
     } finally { URL.revokeObjectURL(url); }
   }
+}
+async function imageThumb(blob, MAX, toJpeg) {
   // Rapide : on lit seulement la taille, puis on décode directement en petit pour la vignette.
   const dims = await new Promise((res) => {
     const url = URL.createObjectURL(blob);
@@ -1025,7 +1053,7 @@ async function openViewer(index, { noFullscreen = false } = {}) {
     bindVideoControls(v);
     v.play().catch(() => { v.muted = true; v.play().catch(() => {}); syncVideoUi(v); });
     // La vidéo s'affiche vraiment ici : si sa vignette est noire, on en prend une meilleure.
-    if (!it.thumbOk) {
+    if (!it.thumbOk || !it.duration) {
       const grab = () => {
         if (v.currentTime < 0.3 || !v.videoWidth) return;
         v.removeEventListener('timeupdate', grab);
@@ -1033,6 +1061,7 @@ async function openViewer(index, { noFullscreen = false } = {}) {
         const c = document.createElement('canvas');
         c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
         try { c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); } catch { return; }
+        if (!it.duration && isFinite(v.duration)) { it.duration = v.duration; it.w = v.videoWidth; it.h = v.videoHeight; }
         if (!isDark(c)) setVideoThumb(it, c);
       };
       v.addEventListener('timeupdate', grab);
