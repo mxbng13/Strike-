@@ -3,7 +3,7 @@ import { openEditor, closeEditor, editorBusy, editorDraft, editorOpen, loadVideo
 import { openWheel, closeWheel, wheelSpinning } from './wheel.js';
 
 // Doit être identique au numéro de version.json (les deux changent à chaque mise en ligne).
-const VERSION = '13';
+const VERSION = '14';
 
 const $ = (s) => document.querySelector(s);
 const show = (id) => document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
@@ -422,7 +422,7 @@ async function resume() {
   // En arrivant sur l'appli : la page des albums. On ne reprend là où on était
   // que si on vient juste de la quitter (moins d'une minute, ex. mise à jour).
   if (!(r.t && Date.now() - r.t < 60000)) r = { filter: 'albums' };
-  if (r.album && state.albums.some((a) => a.id === r.album)) { state.filter = 'albums'; state.album = r.album; }
+  if (r.album && albumExists(r.album)) { state.filter = 'albums'; state.album = r.album; }
   else if (['all', 'image', 'video', 'fav', 'albums'].includes(r.filter)) state.filter = r.filter;
   renderGrid();
   $('#grid').scrollTop = r.scroll || 0;
@@ -466,20 +466,28 @@ async function refresh() {
     lost.forEach((id, i) => state.albums.push({ id, name: lost.length > 1 ? `Album retrouvé ${i + 1}` : 'Album retrouvé', created: Date.now() }));
     try { await saveAlbums(); } catch { /* rien */ }
   }
-  if (state.album && !state.albums.some((a) => a.id === state.album)) state.album = null;
+  if (state.album && !albumExists(state.album)) state.album = null;
   renderGrid();
 }
 
 function visibleItems() {
   if (state.pickFor) return state.items.filter((it) => !(it.albums || []).includes(state.pickFor));
-  if (state.album) return state.items.filter((it) => (it.albums || []).includes(state.album));
+  if (state.album) return albumItems(state.album);
   return state.items.filter((it) =>
     state.filter === 'all' || state.filter === 'albums' ? true
       : state.filter === 'fav' ? it.fav
         : it.type.startsWith(state.filter));
 }
-const albumItems = (id) => state.items.filter((it) => (it.albums || []).includes(id));
-const albumName = (id) => state.albums.find((a) => a.id === id)?.name || 'Album';
+// Album par défaut : tout ce qui n'est rangé dans aucun autre album.
+// Dès qu'une photo est mise dans un album, elle en sort toute seule.
+const DEFAULT_ALBUM = '__general';
+const DEFAULT_NAME = 'Général';
+const isDefault = (id) => id === DEFAULT_ALBUM;
+const albumExists = (id) => isDefault(id) || state.albums.some((a) => a.id === id);
+const albumItems = (id) => isDefault(id)
+  ? state.items.filter((it) => !(it.albums || []).some((a) => state.albums.some((x) => x.id === a)))
+  : state.items.filter((it) => (it.albums || []).includes(id));
+const albumName = (id) => isDefault(id) ? DEFAULT_NAME : state.albums.find((a) => a.id === id)?.name || 'Album';
 
 async function setMeta(it) {
   const { id, ...meta } = it;
@@ -505,7 +513,7 @@ function header() {
   const inAlbum = !!state.album, picking = !!state.pickFor;
   const albumList = state.filter === 'albums' && !inAlbum && !picking;
   $('#btn-back').classList.toggle('hidden', !inAlbum && !picking);
-  $('#btn-album-menu').classList.toggle('hidden', !inAlbum || picking);
+  $('#btn-album-menu').classList.toggle('hidden', !inAlbum || picking || isDefault(state.album));
   $('#btn-settings').classList.toggle('hidden', inAlbum || picking);
   $('#btn-wheel').classList.toggle('hidden', inAlbum || picking);
   $('#btn-select').classList.toggle('hidden', albumList || picking);
@@ -523,7 +531,7 @@ function header() {
     $('#g-title').textContent = 'Coffre';
     const nP = state.items.filter((i) => i.type.startsWith('image')).length;
     const nV = state.items.length - nP;
-    $('#count').textContent = albumList ? plural(state.albums.length, 'album')
+    $('#count').textContent = albumList ? plural(state.albums.length + 1, 'album')
       : state.items.length ? `${plural(nP, 'photo')} · ${plural(nV, 'vidéo')}` : '';
   }
 }
@@ -549,6 +557,7 @@ function renderGrid() {
   if (!list.length) {
     let t = 'Ton coffre est vide', s = 'Ajoute des photos et des vidéos avec le bouton +. Elles sont chiffrées avec ton code et restent sur ton appareil.';
     if (state.pickFor) { t = 'Tout est déjà dans cet album'; s = ''; }
+    else if (isDefault(state.album)) { t = 'Tout est rangé'; s = 'Les photos et vidéos qui ne sont dans aucun album arrivent ici.'; }
     else if (state.album) { t = 'Album vide'; s = 'Touche + pour y ajouter des photos et des vidéos.'; }
     else if (state.items.length) { t = 'Rien ici'; s = state.filter === 'fav' ? 'Touche le cœur sur une photo ou une vidéo pour l’ajouter aux favoris.' : 'Aucun fichier de ce type.'; }
     $('#empty-title').textContent = t; $('#empty-sub').textContent = s;
@@ -582,10 +591,10 @@ function renderAlbums() {
   nw.innerHTML = '<div class="cover"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div><strong>Nouvel album</strong>';
   nw.onclick = () => newAlbum();
   frag.appendChild(nw);
-  for (const a of sortedAlbums()) {
+  for (const a of [{ id: DEFAULT_ALBUM, name: DEFAULT_NAME }, ...sortedAlbums()]) {
     const items = albumItems(a.id);
     const c = document.createElement('button');
-    c.className = 'album-card';
+    c.className = 'album-card' + (isDefault(a.id) ? ' default' : '');
     c.innerHTML = '<div class="cover"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg></div><strong></strong><span></span>';
     c.querySelector('strong').textContent = a.name;
     c.querySelector('span').textContent = plural(items.length, 'élément');
@@ -624,7 +633,7 @@ function setSelecting(on) {
   $('#sel-add').classList.toggle('hidden', !pick);
   $('#sel-cancel').classList.toggle('hidden', pick);
   for (const id of ['#sel-album', '#sel-share', '#sel-delete']) $(id).classList.toggle('hidden', pick);
-  $('#sel-remove').classList.toggle('hidden', pick || !state.album);
+  $('#sel-remove').classList.toggle('hidden', pick || !state.album || isDefault(state.album));
   document.querySelectorAll('.tile.sel').forEach((t) => t.classList.remove('sel'));
   updateSelCount();
 }
@@ -670,7 +679,7 @@ $('#sel-album').onclick = async () => {
   setSelecting(false);
 };
 $('#sel-remove').onclick = async () => {
-  const ids = [...state.sel]; if (!ids.length || !state.album) return;
+  const ids = [...state.sel]; if (!ids.length || !state.album || isDefault(state.album)) return;
   for (const it of state.items.filter((i) => ids.includes(i.id))) { it.albums = (it.albums || []).filter((a) => a !== state.album); await setMeta(it); }
   touchAlbum(state.album);
   setSelecting(false); renderGrid();
@@ -776,7 +785,7 @@ $('#fab').onclick = () => {
     const a = row('Choisir des photos et vidéos'); a.onclick = () => { close(); pickFiles('#file-pick'); };
     const b = row('Prendre une photo ou une vidéo'); b.onclick = () => { close(); pickFiles('#file-camera'); };
     g.append(a, b);
-    if (state.album) { const c = row('Ajouter depuis le coffre'); c.onclick = () => { close(); startPick(state.album); }; g.appendChild(c); }
+    if (state.album && !isDefault(state.album)) { const c = row('Ajouter depuis le coffre'); c.onclick = () => { close(); startPick(state.album); }; g.appendChild(c); }
     const x = row('Annuler'); x.onclick = () => close(); group(card).appendChild(x);
   });
 };
@@ -802,7 +811,7 @@ function pill(text, pct) {
 }
 async function importFiles(files, { fromCamera = false } = {}) {
   let ok = 0, fail = 0, doneBytes = 0;
-  const into = state.album;
+  const into = isDefault(state.album) ? null : state.album;
   if (into) touchAlbum(into);
   const media = files.filter((f) => /^(image|video)\//.test(f.type) || /\.(heic|heif|jpe?g|png|gif|webp|mp4|mov|m4v|webm)$/i.test(f.name));
   if (!media.length) return;
@@ -1274,6 +1283,12 @@ $('#v-album').onclick = async () => {
     const ok = row('Terminé'); ok.onclick = () => close(); group(card).appendChild(ok);
   });
   renderGrid();
+  // Dans « Général » : la photo rangée dans un album en sort, on passe à la suivante.
+  const list = visibleItems();
+  if (!list.some((i) => i.id === it.id)) {
+    if (!list.length) closeViewer();
+    else openViewer(Math.min(state.viewIndex, list.length - 1), { noFullscreen: true });
+  }
 };
 $('#v-delete').onclick = async () => {
   const it = currentItem(); if (!it) return;
