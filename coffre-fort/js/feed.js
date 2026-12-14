@@ -18,13 +18,13 @@ function shuffled(list) {
 export const feedOpen = () => !!F;
 export const feedPlaying = () => !!(F && F.current && F.current.querySelector('video') && !F.current.querySelector('video').paused);
 
-export function openFeed({ items, start = null, fill = true, getData, isFav, onFav, onClose }) {
+export function openFeed({ items, start = null, fill = true, muted = true, onSound = () => {}, getData, isFav, onFav, onClose }) {
   closeFeed();
   const list = $('#feed-list');
   list.innerHTML = '';
   list.scrollTop = 0;
   $('#feed').classList.toggle('fit', !fill);
-  F = { items: [...items], slides: [], urls: new Map(), muted: true, gen: 0, current: null, getData, isFav, onFav, onClose, lastTap: 0, tapTimer: 0 };
+  F = { items: [...items], slides: [], urls: new Map(), muted, gen: 0, current: null, getData, isFav, onFav, onClose, lastTap: 0, tapTimer: 0 };
   const st = F;
 
   const near = new IntersectionObserver((ents) => {
@@ -102,6 +102,7 @@ export function openFeed({ items, start = null, fill = true, getData, isFav, onF
       v.muted = st.muted;
       if (!again) try { v.currentTime = 0; } catch { /* rien */ }
       v.play().catch(() => { v.muted = true; v.play().catch(() => s.classList.add('paused')); });
+      $('#f-mute').innerHTML = v.muted ? SOUND_OFF : SOUND_ON;
     }
     $('#feed').classList.toggle('is-video', s.item.type.startsWith('video'));
     $('#f-fav').classList.toggle('on', !!st.isFav(s.item.id));
@@ -131,9 +132,10 @@ export function openFeed({ items, start = null, fill = true, getData, isFav, onF
     }, 220);
   };
   $('#f-back').onclick = () => { closeFeed(); st.onClose(); };
-  $('#f-mute').innerHTML = SOUND_OFF;
+  $('#f-mute').innerHTML = muted ? SOUND_OFF : SOUND_ON;
   $('#f-mute').onclick = () => {
     st.muted = !st.muted;
+    onSound(!st.muted);
     $('#f-mute').innerHTML = st.muted ? SOUND_OFF : SOUND_ON;
     const v = st.current?.querySelector('video');
     if (v) { v.muted = st.muted; if (v.paused) v.play().catch(() => {}); }

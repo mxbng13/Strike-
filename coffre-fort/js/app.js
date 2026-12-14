@@ -4,10 +4,19 @@ import { openWheel, closeWheel, wheelSpinning } from './wheel.js';
 import { openFeed, closeFeed, feedPlaying } from './feed.js';
 
 // Doit être identique au numéro de version.json (les deux changent à chaque mise en ligne).
-const VERSION = '17';
+const VERSION = '18';
 
 const $ = (s) => document.querySelector(s);
 const show = (id) => document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
+// Son : coupé par défaut, et l'appli se mélange aux autres sons du téléphone
+// (on peut écouter sa musique en regardant les vidéos). Si on remet le son, il reste
+// activé jusqu'à la fermeture de l'appli.
+let soundOn = false;
+function setSound(on) {
+  soundOn = on;
+  try { if (navigator.audioSession) navigator.audioSession.type = on ? 'auto' : 'ambient'; } catch { /* rien */ }
+}
+setSound(false);
 const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
 
 const state = {
@@ -466,7 +475,7 @@ function startFeed(start = null) {
   if (!ready.length) { toast('Rien à faire défiler ici'); return; }
   show('feed');
   openFeed({
-    items: ready, start, fill: PREF.fill,
+    items: ready, start, fill: PREF.fill, muted: !soundOn, onSound: (on) => setSound(on),
     getData: (id) => store.getData(id),
     isFav: (id) => !!state.items.find((i) => i.id === id)?.fav,
     onFav: (id, on) => { const it = state.items.find((i) => i.id === id); if (it) { it.fav = on; setMeta(it); } },
@@ -1231,6 +1240,7 @@ async function openViewer(index, { noFullscreen = false, dir = 0 } = {}) {
   state.viewUrl = url;
   const v = document.createElement('video');
   v.playsInline = true; v.setAttribute('playsinline', ''); v.loop = PREF.loop; v.preload = 'auto';
+  v.muted = !soundOn; v.defaultMuted = !soundOn;
   v.src = url;
   v.classList.add('media');
   stage.innerHTML = ''; stage.appendChild(v);
@@ -1269,7 +1279,7 @@ function bindVideoControls(v) {
   syncVideoUi(v);
 }
 $('#vc-play').onclick = () => { const v = $('#v-stage video'); if (!v) return; if (v.paused) v.play(); else v.pause(); };
-$('#vc-mute').onclick = () => { const v = $('#v-stage video'); if (v) v.muted = !v.muted; };
+$('#vc-mute').onclick = () => { const v = $('#v-stage video'); if (!v) return; setSound(v.muted); v.muted = !soundOn; if (v.paused) v.play().catch(() => {}); };
 $('#vc-seek').oninput = () => {
   const v = $('#v-stage video'); if (!v || !isFinite(v.duration)) return;
   state.seeking = true; v.currentTime = ($('#vc-seek').value / 1000) * v.duration;
