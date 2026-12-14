@@ -3,7 +3,7 @@ import { openEditor, closeEditor, editorBusy, editorDraft, editorOpen, loadVideo
 import { openWheel, closeWheel, wheelSpinning } from './wheel.js';
 
 // Doit être identique au numéro de version.json (les deux changent à chaque mise en ligne).
-const VERSION = '14';
+const VERSION = '15';
 
 const $ = (s) => document.querySelector(s);
 const show = (id) => document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
@@ -25,7 +25,7 @@ const PREF = {
   get idle() { return +ls('cf-idle', 3); }, set idle(v) { localStorage.setItem('cf-idle', v); },
   get grace() { return +ls('cf-grace', 0); }, set grace(v) { localStorage.setItem('cf-grace', v); },
   get loop() { return ls('cf-loop', '1') === '1'; }, set loop(v) { localStorage.setItem('cf-loop', v ? '1' : '0'); },
-  get fill() { return ls('cf-fill', '0') === '1'; }, set fill(v) { localStorage.setItem('cf-fill', v ? '1' : '0'); },
+  get fill() { return ls('cf-fill2', '1') === '1'; }, set fill(v) { localStorage.setItem('cf-fill2', v ? '1' : '0'); },
   get wipe() { return ls('cf-wipe', '0') === '1'; }, set wipe(v) { localStorage.setItem('cf-wipe', v ? '1' : '0'); },
 };
 // Sauvegarde : date de la dernière, date du dernier changement, fréquence du rappel (jours, 0 = jamais)
@@ -570,16 +570,49 @@ function renderGrid() {
     t.innerHTML = '<img alt="" draggable="false" decoding="async"><span class="check"></span>';
     if (it.type.startsWith('video')) t.insertAdjacentHTML('beforeend', `<span class="playmark"></span><span class="badge"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8Z"/></svg>${it.duration ? fmtDur(it.duration) : ''}</span>`);
     if (it.fav) t.insertAdjacentHTML('beforeend', `<span class="fav">${HEART}</span>`);
-    t.onclick = () => { if (state.selecting) toggleSel(it.id, t); else openViewer(idx); };
-    let press;
-    t.onpointerdown = () => { press = setTimeout(() => { if (!state.selecting) { setSelecting(true); toggleSel(it.id, t); } }, 550); };
-    t.onpointerup = t.onpointerleave = t.onpointercancel = () => clearTimeout(press);
-    t.oncontextmenu = (e) => e.preventDefault();
+    t.dataset.sid = it.id;
+    t.onclick = () => {
+      if (longPressed) { longPressed = false; return; } // le doigt se lève après un appui long : on garde la sélection
+      if (state.selecting) toggleSel(it.id, t); else openViewer(idx);
+    };
+    onLongPress(t, () => {
+      if (!state.selecting) setSelecting(true);
+      if (!state.sel.has(it.id)) toggleSel(it.id, t);
+      dragSel = true; // en gardant le doigt posé, on peut glisser sur d'autres photos
+    });
     frag.appendChild(t);
     thumbObserver.observe(t);
   });
   grid.appendChild(frag);
 }
+
+// Appui long : vibre et lance l'action ; un petit mouvement (défilement) l'annule.
+let longPressed = false, dragSel = false;
+function onLongPress(el, fn) {
+  let timer, sx = 0, sy = 0;
+  el.addEventListener('pointerdown', (e) => {
+    longPressed = false; sx = e.clientX; sy = e.clientY;
+    clearTimeout(timer);
+    timer = setTimeout(() => { longPressed = true; navigator.vibrate?.(15); fn(); }, 450);
+  });
+  el.addEventListener('pointermove', (e) => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) clearTimeout(timer); });
+  for (const t of ['pointerup', 'pointercancel']) el.addEventListener(t, () => clearTimeout(timer));
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+// Après un appui long, glisser le doigt sélectionne aussi les photos survolées.
+(() => {
+  const grid = $('#grid');
+  grid.addEventListener('touchmove', (e) => {
+    if (!dragSel || !state.selecting) return;
+    e.preventDefault();
+    const p = e.touches[0];
+    const t = document.elementFromPoint(p.clientX, p.clientY)?.closest('.tile');
+    if (t && t.dataset.sid && !state.sel.has(t.dataset.sid)) { toggleSel(t.dataset.sid, t); navigator.vibrate?.(5); }
+  }, { passive: false });
+  const stop = () => { dragSel = false; };
+  grid.addEventListener('touchend', stop); grid.addEventListener('touchcancel', stop);
+  grid.addEventListener('pointerup', stop);
+})();
 
 function renderAlbums() {
   const grid = $('#grid');
@@ -598,7 +631,8 @@ function renderAlbums() {
     c.innerHTML = '<div class="cover"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg></div><strong></strong><span></span>';
     c.querySelector('strong').textContent = a.name;
     c.querySelector('span').textContent = plural(items.length, 'élément');
-    c.onclick = () => openAlbum(a.id);
+    c.onclick = () => { if (longPressed) { longPressed = false; return; } openAlbum(a.id); };
+    if (!isDefault(a.id)) onLongPress(c, () => albumMenu(a.id));
     if (items[0]) { c.dataset.id = items[0].id; c.dataset.cover = '1'; thumbObserver.observe(c); }
     frag.appendChild(c);
   }
@@ -750,15 +784,16 @@ function endPick() {
   state.album = back; state.filter = 'albums';
   renderGrid();
 }
-$('#btn-album-menu').onclick = async () => {
-  const id = state.album; if (!id) return;
+$('#btn-album-menu').onclick = () => albumMenu(state.album);
+async function albumMenu(id) {
+  if (!id || isDefault(id)) return;
   const c = await choose(albumName(id), [['add', 'Ajouter depuis le coffre'], ['rename', "Renommer l'album"], ['delete', "Supprimer l'album", true]]);
   if (c === 'add') startPick(id);
   else if (c === 'rename') {
     const name = await promptText("Renommer l'album", albumName(id), 'Renommer');
     if (!name) return;
     state.albums = state.albums.map((a) => (a.id === id ? { ...a, name, used: Date.now() } : a));
-    await saveAlbums(); header();
+    await saveAlbums(); renderGrid();
   } else if (c === 'delete') {
     if (!(await confirmBox(`Supprimer l'album « ${albumName(id)} » ? Les photos et vidéos restent dans le coffre.`, "Supprimer l'album"))) return;
     for (const it of albumItems(id)) { it.albums = it.albums.filter((a) => a !== id); await setMeta(it); }
