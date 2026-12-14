@@ -24,6 +24,14 @@ const PREF = {
   get fill() { return ls('cf-fill', '0') === '1'; }, set fill(v) { localStorage.setItem('cf-fill', v ? '1' : '0'); },
   get wipe() { return ls('cf-wipe', '0') === '1'; }, set wipe(v) { localStorage.setItem('cf-wipe', v ? '1' : '0'); },
 };
+// Sauvegarde : date de la dernière, date du dernier changement, fréquence du rappel (jours, 0 = jamais)
+const BACKUP = {
+  get last() { return +ls('cf-lastbackup', 0); }, set last(v) { localStorage.setItem('cf-lastbackup', v); },
+  get changed() { return +ls('cf-changed', 0); },
+  get every() { return +ls('cf-backup-every', 7); }, set every(v) { localStorage.setItem('cf-backup-every', v); },
+  get snooze() { return +ls('cf-backup-snooze', 0); }, set snooze(v) { localStorage.setItem('cf-backup-snooze', v); },
+};
+const markChanged = () => { localStorage.setItem('cf-changed', Date.now()); updateBackupBanner(); };
 const modeLabel = (m) => (m === 'pw' ? 'mot de passe' : `code à ${m} chiffres`);
 
 // ---------- Petits outils d'interface ----------
@@ -45,6 +53,7 @@ function busy(text, pct) {
 function openSheet(build) {
   const sheet = $('#sheet'), card = $('#sheet-card');
   card.innerHTML = '';
+  $('#toast').classList.remove('show');
   return new Promise((resolve) => {
     const close = (v) => { sheet.classList.add('hidden'); sheet.onclick = null; resolve(v); };
     sheet.onclick = (e) => { if (e.target === sheet) close(null); };
@@ -278,6 +287,7 @@ async function enterVault() {
   show('gallery');
   await refresh();
   await resume();
+  remindBackup();
 }
 
 // Demande au navigateur de ne jamais effacer les données du coffre.
@@ -407,7 +417,9 @@ const albumName = (id) => state.albums.find((a) => a.id === id)?.name || 'Album'
 async function setMeta(it) {
   const { id, ...meta } = it;
   await store.updateMeta(id, meta);
+  markChanged();
 }
+async function saveAlbums() { await saveAlbums(); markChanged(); }
 
 // ---------- Galerie ----------
 const fmtDur = (t) => { t = Math.round(t || 0); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
@@ -450,6 +462,7 @@ function observeThumbs() {
 
 function renderGrid() {
   header();
+  updateBackupBanner();
   const grid = $('#grid');
   grid.innerHTML = '';
   observeThumbs();
@@ -594,6 +607,7 @@ $('#grid').addEventListener('scroll', () => { clearTimeout(state.scrollT); state
 
 async function removeItems(ids) {
   await store.deleteItems(ids);
+  markChanged();
   for (const id of ids) { const u = state.thumbs.get(id); if (u) URL.revokeObjectURL(u); state.thumbs.delete(id); }
   await refresh();
   toast(ids.length > 1 ? `${ids.length} éléments supprimés` : 'Supprimé');
@@ -605,7 +619,7 @@ async function newAlbum() {
   if (!name) return null;
   const a = { id: crypto.randomUUID(), name, created: Date.now() };
   state.albums = [a, ...state.albums];
-  await store.saveAlbums(state.albums);
+  await saveAlbums();
   if (state.filter === 'albums' && !state.album) renderGrid();
   return a.id;
 }
@@ -655,12 +669,12 @@ $('#btn-album-menu').onclick = async () => {
     const name = await promptText("Renommer l'album", albumName(id), 'Renommer');
     if (!name) return;
     state.albums = state.albums.map((a) => (a.id === id ? { ...a, name } : a));
-    await store.saveAlbums(state.albums); header();
+    await saveAlbums(); header();
   } else if (c === 'delete') {
     if (!(await confirmBox(`Supprimer l'album « ${albumName(id)} » ? Les photos et vidéos restent dans le coffre.`, "Supprimer l'album"))) return;
     for (const it of albumItems(id)) { it.albums = it.albums.filter((a) => a !== id); await setMeta(it); }
     state.albums = state.albums.filter((a) => a.id !== id);
-    await store.saveAlbums(state.albums);
+    await saveAlbums();
     state.album = null; renderGrid(); saveResume();
     toast('Album supprimé');
   }
@@ -714,6 +728,7 @@ async function importFiles(files) {
     }
   }
   busy(null);
+  if (ok) markChanged();
   await refresh();
   if (ok) toast(`${plural(ok, 'élément')} ajouté${ok > 1 ? 's' : ''} et chiffré${ok > 1 ? 's' : ''}` + (fail ? ` · ${plural(fail, 'échec')}` : ''));
   else if (fail) toast("Impossible d'ajouter ces fichiers");
@@ -949,6 +964,7 @@ async function saveEdit(orig, res) {
     await store.addItem(meta, buf, info.thumb);
   }
   await clearDraft();
+  markChanged();
   await refresh();
   toast(res.mode === 'replace' ? 'Modifications enregistrées' : 'Copie enregistrée');
 }
@@ -1045,7 +1061,8 @@ async function settings() {
     const b2 = row('Verrouiller maintenant'); b2.onclick = () => close('lock'); g1.appendChild(b2);
 
     const g2 = sec('Sauvegarde');
-    const b3 = row('Exporter une sauvegarde chiffrée'); b3.onclick = () => close('backup'); g2.appendChild(b3);
+    const b3 = row('Sauvegarder maintenant', { value: lastBackupText() }); b3.onclick = () => close('backup'); g2.appendChild(b3);
+    g2.appendChild(seg('Me le rappeler', [[1, 'Jour'], [7, 'Semaine'], [30, 'Mois'], [0, 'Jamais']], BACKUP.every, (v) => { BACKUP.every = v; updateBackupBanner(); }));
     const b4 = row('Restaurer une sauvegarde'); b4.onclick = () => { close(); restoreFlow(); }; g2.appendChild(b4);
 
     const g3 = sec('Stockage');
@@ -1084,19 +1101,79 @@ async function changePinFlow() {
   if (ok) { PREF.mode = mode; toast('Code modifié'); } else toast('Échec du changement de code');
 }
 
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function lastBackupText() {
+  const t = BACKUP.last;
+  if (!t) return 'jamais';
+  const days = Math.floor((Date.now() - t) / 864e5);
+  return days === 0 ? "aujourd'hui" : days === 1 ? 'hier' : `il y a ${days} jours`;
+}
+// Changements pas encore sauvegardés et rappel dépassé ?
+function backupDue() {
+  if (!BACKUP.every || !state.items.length || BACKUP.changed <= BACKUP.last) return false;
+  return !BACKUP.last || Date.now() - BACKUP.last > BACKUP.every * 864e5;
+}
+function updateBackupBanner() {
+  const due = store.isUnlocked() && backupDue();
+  $('#backup-banner').classList.toggle('hidden', !due);
+  if (!due) return;
+  const n = state.items.filter((i) => (i.added || 0) > BACKUP.last).length;
+  $('#backup-text').textContent = !BACKUP.last
+    ? 'Aucune sauvegarde : si tu perds ton téléphone, tout est perdu.'
+    : n ? `${n > 1 ? n + ' nouveaux éléments' : '1 nouvel élément'} pas encore sauvegardé${n > 1 ? 's' : ''} (dernière : ${lastBackupText()}).`
+      : `Des changements ne sont pas sauvegardés (dernière : ${lastBackupText()}).`;
+}
+$('#backup-banner').onclick = () => backupFlow();
+async function remindBackup() {
+  if (!backupDue() || Date.now() < BACKUP.snooze || !$('#gallery').classList.contains('active')) return;
+  const c = await choose(!BACKUP.last ? 'Tu n’as encore jamais sauvegardé ton coffre' : `Dernière sauvegarde : ${lastBackupText()}`,
+    [['now', 'Sauvegarder maintenant (1 min)'], ['later', 'Me le rappeler demain']]);
+  if (c === 'now') backupFlow();
+  else BACKUP.snooze = Date.now() + 864e5;
+}
+
+// 1) on prépare le fichier chiffré ; 2) un bouton l'envoie vers iCloud / Google Drive
+// (le partage doit partir directement d'un toucher, sinon le téléphone le bloque).
 async function backupFlow() {
   busy('Préparation de la sauvegarde…', 0);
+  let file;
   try {
     const blob = await store.exportBackup((i, n) => busy(`Préparation de la sauvegarde… ${i}/${n}`, i / n));
     const d = new Date().toISOString().slice(0, 10);
-    const file = new File([blob], `coffre-${d}.coffre`, { type: 'application/octet-stream' });
-    busy(null);
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await withoutAutoLock(async () => { try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') downloadFiles([file]); } });
-    } else downloadFiles([file]);
+    file = new File([blob], `coffre-${d}.coffre`, { type: 'application/octet-stream' });
   } catch (err) {
-    busy(null); toast(err.message || 'Échec de la sauvegarde');
+    busy(null); toast(err.message || 'Échec de la sauvegarde'); return;
   }
+  busy(null);
+  const done = () => { BACKUP.last = Date.now(); BACKUP.snooze = 0; updateBackupBanner(); toast('Sauvegarde enregistrée ✓'); };
+  const canShare = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+  await openSheet((card, close) => {
+    heading(card, 'Sauvegarde prête');
+    const p1 = document.createElement('p'); p1.className = 'note';
+    p1.textContent = `${plural(state.items.length, 'élément')} · ${fmtSize(file.size)}. Le fichier est chiffré : sans ton code, il est illisible, même pour Apple ou Google.`;
+    const steps = document.createElement('ol'); steps.className = 'steps';
+    const list = !canShare ? ['Touche « Enregistrer » : le fichier est téléchargé.', 'Copie-le ensuite dans ton Google Drive, iCloud ou sur une clé USB.']
+      : isIOS() ? ['Touche « Enregistrer ».', 'Choisis « Enregistrer dans Fichiers ».', 'Choisis « iCloud Drive », puis « Enregistrer ».']
+        : ['Touche « Enregistrer ».', 'Choisis « Drive » (Google Drive).', 'Valide avec « Enregistrer ».'];
+    for (const t of list) { const li = document.createElement('li'); li.textContent = t; steps.appendChild(li); }
+    const btns = document.createElement('div'); btns.className = 'btns';
+    const cancel = Object.assign(document.createElement('button'), { textContent: 'Annuler' });
+    const ok = Object.assign(document.createElement('button'), { textContent: 'Enregistrer', className: 'main' });
+    cancel.onclick = () => close();
+    ok.onclick = () => {
+      close();
+      if (!canShare) { downloadFiles([file]); done(); return; }
+      state.suspendLock++;
+      navigator.share({ files: [file], title: 'Sauvegarde du coffre' })
+        .then(done)
+        .catch((e) => { if (e.name !== 'AbortError') { downloadFiles([file]); done(); } })
+        .finally(() => setTimeout(() => { state.suspendLock = Math.max(0, state.suspendLock - 1); $('#privacy').classList.add('hidden'); }, 800));
+    };
+    btns.append(cancel, ok);
+    const p2 = document.createElement('p'); p2.className = 'note';
+    p2.textContent = 'Pour tout récupérer sur un nouveau téléphone : installe l’appli, puis Réglages → « Restaurer une sauvegarde » et entre le code de l’époque.';
+    card.append(p1, steps, btns, p2);
+  });
 }
 
 function restoreFlow() {
@@ -1132,7 +1209,7 @@ async function wipeFlow() {
   await store.wipeAll();
   for (const u of state.thumbs.values()) URL.revokeObjectURL(u);
   state.thumbs.clear();
-  ['cf-len', 'cf-resume'].forEach((k) => localStorage.removeItem(k));
+  ['cf-len', 'cf-resume', 'cf-lastbackup', 'cf-changed', 'cf-backup-snooze'].forEach((k) => localStorage.removeItem(k));
   state.filter = 'all'; state.album = null; state.pickFor = null;
   toast('Coffre effacé');
   showLock();

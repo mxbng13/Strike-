@@ -21,7 +21,9 @@ Tous les fichiers restent **sur l'appareil**, chiffrés avec ton code.
   balayer = photo suivante, glisser vers le bas = fermer. Les vidéos tournent **en boucle** (bouton pour l'enlever).
 - **Retouche photo** : 12 filtres, réglages, recadrage, rotation, miroir, dessin au doigt.
 - **Retouche vidéo** : couper le début et la fin, filtres, réglages, recadrage, rotation, son.
-- **Sauvegarde** : fichier `.coffre` chiffré (albums compris), à restaurer avec le code de l'époque.
+- **Sauvegarde** : fichier `.coffre` chiffré (albums compris), à enregistrer dans iCloud Drive ou Google Drive,
+  à restaurer avec le code de l'époque. Un bandeau et un rappel (chaque jour, semaine ou mois) signalent
+  les éléments pas encore sauvegardés.
 
 ⚠️ Le code ne peut pas être récupéré : sans lui, personne (pas même toi) ne peut ouvrir les fichiers.
 Effacer les données du navigateur efface aussi le coffre : fais des sauvegardes.
