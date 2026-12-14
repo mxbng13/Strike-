@@ -3,7 +3,7 @@ import { openEditor, closeEditor, editorBusy, editorDraft, editorOpen, loadVideo
 import { openWheel, closeWheel, wheelSpinning } from './wheel.js';
 
 // Doit être identique au numéro de version.json (les deux changent à chaque mise en ligne).
-const VERSION = '12';
+const VERSION = '13';
 
 const $ = (s) => document.querySelector(s);
 const show = (id) => document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
@@ -1288,6 +1288,7 @@ $('#v-edit').onclick = async () => { const it = currentItem(); if (it) await sta
 
 async function startEditor(it, draft = null) {
   busy('Ouverture…');
+  let saved = false;
   try {
     const buf = await store.getData(it.id);
     const blob = new Blob([buf], { type: it.type });
@@ -1295,8 +1296,14 @@ async function startEditor(it, draft = null) {
     show('editor');
     await openEditor({
       item: it, blob, ui, draft,
-      onSave: async (res) => saveEdit(it, res),
-      onClose: () => { clearDraft(); show('gallery'); saveResume(); },
+      onSave: async (res) => { await saveEdit(it, res); saved = true; },
+      onClose: () => {
+        clearDraft(); show('gallery');
+        // Après l'enregistrement, on revoit tout de suite la photo / vidéo modifiée.
+        const idx = saved ? visibleItems().findIndex((i) => i.id === it.id) : -1;
+        if (idx >= 0) openViewer(idx, { noFullscreen: true });
+        saveResume();
+      },
     });
   } catch (err) {
     toast(err.message || "Impossible d'ouvrir l'éditeur");
@@ -1331,7 +1338,7 @@ async function saveEdit(orig, res) {
 
 // Gestes : la photo suit le doigt (balayer = suivante / précédente, glisser vers le bas = fermer),
 // toucher le milieu d'une vidéo = pause / lecture, toucher ailleurs = cacher les boutons,
-// double-toucher = remplir l'écran.
+// double-toucher ou pincer = zoom.
 function togglePlay() {
   const v = $('#v-stage video'); if (!v) return;
   if (v.paused) v.play().catch(() => {}); else v.pause();
@@ -1343,19 +1350,77 @@ $('#v-bigplay').onclick = (e) => { e.stopPropagation(); togglePlay(); };
 (() => {
   const st = $('#v-stage');
   const viewer = $('#viewer');
-  let x0 = null, y0 = 0, t0 = 0, lastTap = 0, tapTimer, mode = null, dx = 0, dy = 0;
+  const pts = new Map(); // doigts posés
+  let x0 = null, y0 = 0, t0 = 0, lastTap = 0, lastTapX = 0, lastTapY = 0, tapTimer, mode = null, dx = 0, dy = 0;
+  let lastWasPlayTap = false;
+  // Zoom : z = agrandissement, px / py = décalage (depuis le centre)
+  let zm = null, z = 1, px = 0, py = 0, pinch = null, pan0 = null;
   const media = () => st.querySelector('.media');
   const setT = (x, y, sc) => { const m = media(); if (m) m.style.transform = `translate(${x}px, ${y}px) scale(${sc})`; };
+  const syncZoom = () => { if (media() !== zm) { zm = media(); z = 1; px = py = 0; viewer.classList.remove('zoomed'); } };
+  const center = () => { const r = st.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width, r.height]; };
+  const bounds = (zz) => {
+    const m = media(); const [, , W, H] = center();
+    let cw = W, ch = H;
+    const nw = m?.naturalWidth || m?.videoWidth, nh = m?.naturalHeight || m?.videoHeight;
+    if (nw && nh && !viewer.classList.contains('fill')) { const k = Math.min(W / nw, H / nh); cw = nw * k; ch = nh * k; }
+    return [Math.max(0, (zz * cw - W) / 2), Math.max(0, (zz * ch - H) / 2)];
+  };
+  const clampPan = () => { const [bx, by] = bounds(z); px = Math.max(-bx, Math.min(bx, px)); py = Math.max(-by, Math.min(by, py)); };
+  const applyZoom = (anim) => {
+    const m = media(); if (!m) return;
+    m.style.transition = anim ? 'transform .25s cubic-bezier(.2,.8,.2,1)' : 'none';
+    m.style.transform = z === 1 && !px && !py ? '' : `translate(${px}px, ${py}px) scale(${z})`;
+    viewer.classList.toggle('zoomed', z > 1.01);
+  };
+  // Zoom vers un point de l'écran (cx, cy), en gardant ce point sous le doigt.
+  const zoomTo = (nz, cx, cy, anim) => {
+    const [Cx, Cy] = center();
+    const ux = (cx - Cx - px) / z, uy = (cy - Cy - py) / z;
+    z = nz; px = cx - Cx - z * ux; py = cy - Cy - z * uy;
+    if (z <= 1.01) { z = 1; px = py = 0; }
+    clampPan(); applyZoom(anim);
+  };
+
   st.addEventListener('pointerdown', (e) => {
-    if (!e.isPrimary) return;
-    x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); mode = null; dx = dy = 0;
+    syncZoom();
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { st.setPointerCapture(e.pointerId); } catch { /* rien */ }
     const m = media(); if (m) { m.style.transition = 'none'; m.classList.remove('enter-next', 'enter-prev', 'enter-zoom'); }
+    if (pts.size === 2) { // début du pincement
+      const [a, b] = [...pts.values()];
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, px, py };
+      mode = 'pinch'; x0 = null; clearTimeout(tapTimer); lastTap = 0;
+      return;
+    }
+    if (pts.size > 2) return;
+    x0 = e.clientX; y0 = e.clientY; t0 = Date.now(); mode = null; dx = dy = 0;
+    pan0 = { px, py };
   });
   st.addEventListener('pointermove', (e) => {
-    if (x0 == null || !e.isPrimary) return;
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (mode === 'pinch' && pts.size >= 2 && pinch) {
+      const [a, b] = [...pts.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      let nz = pinch.z * d / pinch.d;
+      nz = nz < 1 ? 1 - (1 - nz) * 0.4 : nz > 6 ? 6 + (nz - 6) * 0.3 : nz; // effet élastique
+      const [Cx, Cy] = center();
+      const ux = (pinch.mx - Cx - pinch.px) / pinch.z, uy = (pinch.my - Cy - pinch.py) / pinch.z;
+      z = nz; px = mx - Cx - z * ux; py = my - Cy - z * uy;
+      applyZoom(false);
+      return;
+    }
+    if (x0 == null) return;
     dx = e.clientX - x0; dy = e.clientY - y0;
-    if (!mode && Math.hypot(dx, dy) > 10) mode = Math.abs(dx) > Math.abs(dy) ? 'h' : (dy > 0 ? 'v' : 'x');
-    if (mode === 'h') {
+    if (!mode && Math.hypot(dx, dy) > 10) mode = z > 1.01 ? 'pan' : Math.abs(dx) > Math.abs(dy) ? 'h' : (dy > 0 ? 'v' : 'x');
+    if (mode === 'pan') {
+      const [bx, by] = bounds(z);
+      const rub = (v, b) => (v > b ? b + (v - b) * 0.3 : v < -b ? -b + (v + b) * 0.3 : v);
+      px = rub(pan0.px + dx, bx); py = rub(pan0.py + dy, by);
+      applyZoom(false);
+    } else if (mode === 'h') {
       const list = visibleItems();
       const edge = (dx > 0 && state.viewIndex === 0) || (dx < 0 && state.viewIndex === list.length - 1);
       setT(edge ? dx * 0.3 : dx, 0, 1);
@@ -1367,11 +1432,21 @@ $('#v-bigplay').onclick = (e) => { e.stopPropagation(); togglePlay(); };
     }
   });
   const end = (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (mode === 'pinch') {
+      if (pts.size) return; // attendre que tous les doigts soient levés
+      pinch = null; mode = null; x0 = null;
+      if (z < 1) { z = 1; px = py = 0; } else if (z > 6) zoomTo(6, ...center().slice(0, 2), false);
+      clampPan(); applyZoom(true);
+      return;
+    }
     if (x0 == null) return;
     const dt = Date.now() - t0;
     x0 = null;
     const m = media();
-    const back = () => { if (m) { m.style.transition = 'transform .22s cubic-bezier(.2,.8,.2,1)'; m.style.transform = ''; } viewer.style.background = ''; };
+    if (mode === 'pan') { clampPan(); applyZoom(true); return; }
+    const back = () => { if (m) { m.style.transition = 'transform .22s cubic-bezier(.2,.8,.2,1)'; m.style.transform = z > 1.01 ? `translate(${px}px, ${py}px) scale(${z})` : ''; } viewer.style.background = ''; };
     if (mode === 'h') {
       const list = visibleItems();
       const next = state.viewIndex + (dx < 0 ? 1 : -1);
@@ -1388,18 +1463,33 @@ $('#v-bigplay').onclick = (e) => { e.stopPropagation(); togglePlay(); };
     }
     back();
     if (mode || dt > 350 || e.type === 'pointercancel') return;
-    // simple toucher
+    // simple toucher / double toucher
+    const now = Date.now();
+    const dbl = now - lastTap < 300 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 60;
+    if (dbl) { // double toucher = zoom (ou retour à la taille normale)
+      clearTimeout(tapTimer); lastTap = 0;
+      if (lastWasPlayTap) togglePlay(); // annule la pause du premier toucher
+      lastWasPlayTap = false;
+      if (z > 1.01) { z = 1; px = py = 0; applyZoom(true); } else zoomTo(2.5, e.clientX, e.clientY, true);
+      return;
+    }
+    lastTap = now; lastTapX = e.clientX; lastTapY = e.clientY;
     const r = st.getBoundingClientRect();
     const cx = (e.clientX - r.left) / r.width, cy = (e.clientY - r.top) / r.height;
     const isVideo = !!st.querySelector('video');
-    if (isVideo && cx > 0.2 && cx < 0.8 && cy > 0.2 && cy < 0.8) { clearTimeout(tapTimer); lastTap = 0; togglePlay(); return; }
-    const now = Date.now();
-    if (now - lastTap < 300) { clearTimeout(tapTimer); lastTap = 0; toggleFill(); return; }
-    lastTap = now;
+    lastWasPlayTap = isVideo && cx > 0.2 && cx < 0.8 && cy > 0.2 && cy < 0.8;
+    if (lastWasPlayTap) { clearTimeout(tapTimer); togglePlay(); return; }
     tapTimer = setTimeout(() => showChrome(viewer.classList.contains('chrome-off'), true), 260);
   };
   st.addEventListener('pointerup', end);
   st.addEventListener('pointercancel', end);
+  st.addEventListener('gesturestart', (e) => e.preventDefault());
+  st.addEventListener('dragstart', (e) => e.preventDefault()); // pas de zoom de la page sur iPhone
+  // Zoom à la molette / au pavé tactile (ordinateur)
+  st.addEventListener('wheel', (e) => {
+    e.preventDefault(); syncZoom();
+    zoomTo(Math.max(1, Math.min(6, z * Math.exp(-e.deltaY * 0.004))), e.clientX, e.clientY, false);
+  }, { passive: false });
 })();
 
 // ---------- Export / partage ----------

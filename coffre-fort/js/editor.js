@@ -633,14 +633,9 @@ export async function openEditor({ item, blob, ui, onSave, onClose, draft = null
     closeEditor();
     onClose();
   };
-  $('#e-cancel').onclick = async () => {
-    if (S.dirty && !(await ui.confirm('Abandonner les modifications ?', 'Abandonner'))) return;
-    close();
-  };
-  $('#e-save').onclick = async () => {
+  // Enregistrer = les modifications remplacent la photo / vidéo, directement.
+  const save = async () => {
     if (S.tool === 'crop') setTool('filters');
-    const mode = await ui.choose('Enregistrer', [['copy', 'Enregistrer comme nouvelle copie'], ['replace', "Remplacer l'original"]]);
-    if (!mode) return;
     try {
       let res;
       if (S.kind === 'image') {
@@ -650,7 +645,7 @@ export async function openEditor({ item, blob, ui, onSave, onClose, draft = null
         ui.busy('Création de la vidéo…', 0);
         res = await exportVideo((p) => ui.busy(`Création de la vidéo… ${Math.round(p * 100)} %`, p));
       }
-      await onSave({ ...res, mode });
+      await onSave({ ...res, mode: 'replace' });
       close();
     } catch (err) {
       ui.toast(err.message || "Échec de l'enregistrement");
@@ -658,6 +653,15 @@ export async function openEditor({ item, blob, ui, onSave, onClose, draft = null
       ui.busy(null);
     }
   };
+  $('#e-cancel').onclick = async () => {
+    if (S.dirty) {
+      const c = await ui.choose('Enregistrer les modifications ?', [['save', 'Enregistrer'], ['drop', 'Ne pas enregistrer', true]]);
+      if (!c) return;
+      if (c === 'save') { await save(); return; }
+    }
+    close();
+  };
+  $('#e-save').onclick = () => save();
 }
 
 export function closeEditor() {
