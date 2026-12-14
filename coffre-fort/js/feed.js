@@ -94,6 +94,7 @@ export function openFeed({ items, start = null, fill = true, muted = true, onSou
     if (F !== st) return;
     if (st.current === s && !again) return;
     const prev = st.current;
+    if (prev !== s) st.resetZoom?.(false);
     st.current = s;
     if (prev && prev !== s) { const pv = prev.querySelector('video'); if (pv) pv.pause(); prev.classList.remove('paused'); }
     s.classList.remove('paused');
@@ -113,12 +114,103 @@ export function openFeed({ items, start = null, fill = true, muted = true, onSou
   activate(st.slides[0]);
   load(st.slides[0]);
 
-  // Toucher = pause / lecture (vidéo) ; double toucher = favori ❤
+  // ---------- Zoom : pincer à deux doigts ; zoomé, un doigt déplace l'image ; double toucher = taille normale
+  st.z = 1; st.px = 0; st.py = 0;
+  const media = () => st.current?.querySelector('.fmedia');
+  const box = () => { const r = list.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width, r.height]; };
+  const bounds = (z) => {
+    const m = media(); const [, , W, H] = box();
+    let cw = W, ch = H;
+    const nw = m?.naturalWidth || m?.videoWidth, nh = m?.naturalHeight || m?.videoHeight;
+    if (nw && nh) { const k = Math.min(W / nw, H / nh); cw = nw * k; ch = nh * k; }
+    return [Math.max(0, (z * cw - W) / 2), Math.max(0, (z * ch - H) / 2)];
+  };
+  const apply = (anim) => {
+    const m = media(); if (!m) return;
+    m.style.transition = anim ? 'transform .25s cubic-bezier(.2,.8,.2,1)' : 'none';
+    m.style.transform = st.z > 1.001 ? `translate(${st.px}px, ${st.py}px) scale(${st.z})` : '';
+    $('#feed').classList.toggle('zoomed', st.z > 1.01);
+  };
+  const clampPan = () => { const [bx, by] = bounds(st.z); st.px = Math.max(-bx, Math.min(bx, st.px)); st.py = Math.max(-by, Math.min(by, st.py)); };
+  function resetZoom(anim) { st.z = 1; st.px = st.py = 0; apply(anim); if (!anim) { const m = media(); if (m) m.style.transform = ''; } $('#feed').classList.remove('zoomed'); }
+  st.resetZoom = resetZoom;
+  let pinch = null, pan = null;
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
+  list.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) {
+      e.preventDefault();
+      const [mx, my] = mid(e.touches);
+      pinch = { d: dist(e.touches) || 1, z: st.z, mx, my, px: st.px, py: st.py };
+      pan = null;
+    } else if (e.touches.length === 1 && st.z > 1.01) {
+      pan = { x: e.touches[0].clientX, y: e.touches[0].clientY, px: st.px, py: st.py };
+    }
+  }, { passive: false });
+  list.addEventListener('touchmove', (e) => {
+    if (pinch && e.touches.length >= 2) {
+      e.preventDefault();
+      const [Cx, Cy] = box();
+      const [mx, my] = mid(e.touches);
+      let z = pinch.z * dist(e.touches) / pinch.d;
+      z = z < 1 ? 1 - (1 - z) * 0.4 : z > 6 ? 6 + (z - 6) * 0.3 : z;
+      const ux = (pinch.mx - Cx - pinch.px) / pinch.z, uy = (pinch.my - Cy - pinch.py) / pinch.z;
+      st.z = z; st.px = mx - Cx - z * ux; st.py = my - Cy - z * uy;
+      apply(false);
+    } else if (pan && e.touches.length === 1) {
+      e.preventDefault();
+      const [bx, by] = bounds(st.z);
+      const rub = (v, b) => (v > b ? b + (v - b) * 0.3 : v < -b ? -b + (v + b) * 0.3 : v);
+      st.px = rub(pan.px + e.touches[0].clientX - pan.x, bx); st.py = rub(pan.py + e.touches[0].clientY - pan.y, by);
+      apply(false);
+    }
+  }, { passive: false });
+  const tend = (e) => {
+    if (pinch && e.touches.length < 2) {
+      pinch = null;
+      if (st.z < 1.05) resetZoom(true); else { st.z = Math.min(6, st.z); clampPan(); apply(true); }
+    }
+    if (pan && !e.touches.length) { pan = null; clampPan(); apply(true); }
+  };
+  list.addEventListener('touchend', tend); list.addEventListener('touchcancel', tend);
+  list.addEventListener('gesturestart', (e) => e.preventDefault());
+
+  // ---------- Barre de lecture (vidéos) : du début à la fin, on peut la faire glisser
+  const fmt = (t) => { t = Math.max(0, Math.round(t || 0)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+  const seek = $('#f-seek');
+  st.scrub = false;
+  const curVideo = () => st.current?.querySelector('video');
+  const loop = () => {
+    if (F !== st) return;
+    const v = curVideo();
+    if (v && !st.scrub) {
+      const d = isFinite(v.duration) ? v.duration : 0;
+      seek.value = d ? Math.round((v.currentTime / d) * 1000) : 0;
+      $('#f-cur').textContent = fmt(v.currentTime);
+      $('#f-dur').textContent = fmt(d);
+      seek.style.setProperty('--p', `${seek.value / 10}%`);
+    }
+    st.raf = requestAnimationFrame(loop);
+  };
+  st.raf = requestAnimationFrame(loop);
+  const scrubTo = () => {
+    const v = curVideo(); if (!v || !isFinite(v.duration)) return;
+    v.currentTime = (seek.value / 1000) * v.duration;
+    $('#f-cur').textContent = fmt(v.currentTime);
+    seek.style.setProperty('--p', `${seek.value / 10}%`);
+  };
+  seek.oninput = () => { st.scrub = true; scrubTo(); };
+  seek.onchange = () => { scrubTo(); st.scrub = false; };
+  for (const ev of ['pointerup', 'pointercancel', 'touchend']) seek.addEventListener(ev, () => { st.scrub = false; });
+  for (const ev of ['touchstart', 'touchmove', 'pointerdown', 'click']) $('#f-bar').addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
+
+  // Toucher = pause / lecture (vidéo) ; double toucher = favori ❤ (ou, si zoomé, taille normale)
   list.onclick = (e) => {
     const s = e.target.closest('.fslide'); if (!s || s !== st.current) return;
     const now = Date.now();
     if (now - st.lastTap < 280) {
       clearTimeout(st.tapTimer); st.lastTap = 0;
+      if (st.z > 1.01) { resetZoom(true); return; }
       if (!st.isFav(s.item.id)) { st.onFav(s.item.id, true); $('#f-fav').classList.add('on'); }
       const h = document.createElement('div'); h.className = 'fheart'; h.innerHTML = HEART;
       h.style.left = e.clientX + 'px'; h.style.top = e.clientY + 'px';
@@ -154,6 +246,8 @@ export function closeFeed() {
   if (!F) return;
   const st = F; F = null;
   st.near.disconnect(); st.active.disconnect();
+  cancelAnimationFrame(st.raf);
+  $('#feed').classList.remove('zoomed');
   clearTimeout(st.tapTimer);
   for (const s of st.slides) { const v = s.querySelector('video'); if (v) { v.pause(); v.removeAttribute('src'); v.load(); } }
   for (const u of st.urls.values()) URL.revokeObjectURL(u);
