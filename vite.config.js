@@ -3,5 +3,9 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   server: { host: true, port: 5173 },
   preview: { host: true, port: 4173 },
-  build: { assetsInlineLimit: process.env.SINGLEFILE ? 1e7 : 4096 },
+  build: { 
+    assetsInlineLimit: process.env.SINGLEFILE ? 1e7 : 4096,
+    // Deux pages : le jeu (index.html) et le village 3D (village.html).
+    rollupOptions: process.env.SINGLEFILE ? {} : { input: ['index.html', 'village.html'] },
+  },
 });

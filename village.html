@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Village de Valbourg</title>
+<meta name="claude:search" content="Village médiéval en 3D vu du dessus, aux formes simples, comme dans un jeu, avec un grand château à toits bleus. On déplace un chevalier dans une plaine boisée : grand-place, marché, moulins, église, champs et forêt, de jour ou de nuit. Medieval village, top-down 3D game world, castle, RPG map.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grenze+Gotisch:wght@600&family=Alegreya+Sans:wght@500;700&display=swap">
+<style>
+:root{color-scheme:light;--parch:#f7e8c6;--ink:#33241a;--edge:#7a5230}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#7fb550;color:var(--ink);font:500 16px/1.4 "Alegreya Sans",system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+#scene{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:pointer}
+#place{position:fixed;left:16px;top:14px;margin:0;max-width:calc(100% - 170px);font:600 clamp(28px,5vw,46px)/1 "Grenze Gotisch",serif;color:#fff6dd;text-shadow:0 2px 0 #33241a,0 0 14px #33241acc;pointer-events:none}
+#map{position:fixed;right:14px;top:14px;width:132px;height:132px;border-radius:50%;border:4px solid var(--edge);box-shadow:0 0 0 2px #e8c67a,0 4px 14px #0006;cursor:pointer}
+#bar{position:fixed;left:0;right:0;bottom:14px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:0 12px;pointer-events:none}
+button{pointer-events:auto;min-height:44px;min-width:44px;padding:0 15px;border:2px solid var(--edge);border-radius:9px;background:var(--parch);color:var(--ink);font:700 16px "Alegreya Sans",system-ui,sans-serif;box-shadow:0 3px 0 var(--edge);cursor:pointer;touch-action:manipulation}
+button:hover{background:#fff3d6}button:active{transform:translateY(2px);box-shadow:0 1px 0 var(--edge)}
+button:focus-visible{outline:3px solid #ffd23f;outline-offset:2px}
+#tip{position:fixed;left:50%;bottom:78px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);margin:0;padding:7px 14px;border-radius:9px;background:#33241ad9;color:#fff6dd;text-align:center;pointer-events:none}
+#tip[hidden]{display:none}
+#load{position:fixed;inset:0;display:grid;place-items:center;padding:24px;text-align:center;background:#7fb550;color:#33241a;font:600 34px "Grenze Gotisch",serif}
+@media(max-width:480px){#map{width:104px;height:104px}#bar{gap:6px}button{padding:0 11px;font-size:15px}#tip{bottom:128px}}
+</style>
+<!-- Utilisé quand la page est ouverte sans Vite (Vite prend three dans node_modules). -->
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="scene" aria-label="Village en 3D vu du dessus"></canvas>
+<h1 id="place">Village de Valbourg</h1>
+<canvas id="map" aria-label="Mini-carte : toucher pour s’y rendre"></canvas>
+<p id="tip">Touchez le sol pour déplacer le chevalier, glissez pour explorer</p>
+<div id="bar">
+  <button id="view">Suivre le héros</button>
+  <button id="night">Nuit</button>
+  <button id="turn">Tourner</button>
+  <button id="out" aria-label="Dézoomer">−</button>
+  <button id="in" aria-label="Zoomer">+</button>
+</div>
+<div id="load">Construction du village…</div>
+<script type="module" src="./src/village/main.js"></script>
+</body>
+</html>

@@ -11,6 +11,11 @@ npm run dev        # http://localhost:5173  (aussi accessible depuis un téléph
 npm run build      # version optimisée dans dist/
 ```
 
+### Village 3D vu du dessus
+
+`http://localhost:5173/village.html` : village médiéval et château, avec un chevalier à déplacer (toucher le sol, ou ZQSD / flèches).
+Code dans `src/village/` : `world.js` (plan, relief, chemins), `kit.js` (pièces), `build.js` (décor), `ground.js` (sol, eau), `main.js` (jeu).
+
 ## Organisation
 
 ```
