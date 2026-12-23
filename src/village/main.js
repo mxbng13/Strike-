@@ -84,16 +84,16 @@ function start(saved) {
   const wideDist = () => { const a = camera.aspect; return Math.max(365, 295 / a); };
   const closeDist = () => camera.aspect < 1 ? 105 : 88;
   const clampCam = () => { goal.dist = Math.min(760, Math.max(30, goal.dist)); goal.pitch = Math.min(1.55, Math.max(.6, goal.pitch)); goal.x = Math.min(76, Math.max(-76, goal.x)); goal.z = Math.min(76, Math.max(-70, goal.z)); };
-  function setMode(m) { mode = m; if (m === 'wide') Object.assign(goal, wide, { dist: wideDist() }); if (m === 'hero') { goal.dist = closeDist(); goal.pitch = 1.25; } $('view').textContent = m === 'hero' ? 'Vue d’ensemble' : 'Suivre le héros'; }
-  function follow() { if (mode === 'wide') setMode('hero'); else if (mode === 'free') { mode = 'hero'; $('view').textContent = 'Vue d’ensemble'; } }
+  function setMode(m) { mode = m; if (m === 'wide') Object.assign(goal, wide, { dist: wideDist() }); if (m === 'hero') { goal.dist = closeDist(); goal.pitch = 1.25; } $('view').ariaLabel = m === 'hero' ? 'Vue d’ensemble' : 'Suivre le héros'; }
+  function follow() { if (mode === 'wide') setMode('hero'); else if (mode === 'free') { mode = 'hero'; $('view').ariaLabel = 'Vue d’ensemble'; } }
   const resize = () => { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); if (mode === 'wide') { goal.dist = wideDist(); if (!cam.dist) cam.dist = goal.dist; } };
   addEventListener('resize', resize); resize();
   setMode(saved.mode === 'hero' ? 'hero' : 'wide');
 
   // ---- commandes ----
   const el = $('scene'), ptr = new Map(), ray = new THREE.Raycaster(), v2 = new THREE.Vector2(); let moved = 0, multi = false;
-  const pan = (dx, dy) => { mode = 'free'; $('view').textContent = 'Suivre le héros'; const k = cam.dist * .353 / innerHeight, c = Math.cos(cam.yaw), s = Math.sin(cam.yaw), px = -dx * k, pz = -dy * k / Math.sin(cam.pitch); goal.x += px * c + pz * s; goal.z += -px * s + pz * c; clampCam(); };
-  const goTo = (x, z) => { hero.path = W.findPath(hero.x, hero.z, x, z); const e = hero.path.at(-1); if (e) { mark.position.set(e[0], groundY(...e) + .12, e[1]); mark.visible = true; } follow(); $('tip').hidden = true; };
+  const pan = (dx, dy) => { mode = 'free'; $('view').ariaLabel = 'Suivre le héros'; const k = cam.dist * .353 / innerHeight, c = Math.cos(cam.yaw), s = Math.sin(cam.yaw), px = -dx * k, pz = -dy * k / Math.sin(cam.pitch); goal.x += px * c + pz * s; goal.z += -px * s + pz * c; clampCam(); };
+  const goTo = (x, z) => { hero.path = W.findPath(hero.x, hero.z, x, z); const e = hero.path.at(-1); if (e) { mark.position.set(e[0], groundY(...e) + .12, e[1]); mark.visible = true; } follow(); };
   el.addEventListener('pointerdown', (e) => { try { el.setPointerCapture(e.pointerId); } catch {} if (!ptr.size) { moved = 0; multi = false; } ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptr.size > 1) multi = true; });
   el.addEventListener('pointermove', (e) => {
     const p = ptr.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y;
@@ -111,29 +111,18 @@ function start(saved) {
   $('turn').onclick = () => { goal.yaw += Math.PI / 4; };
   $('in').onclick = () => { goal.dist *= .75; clampCam(); if (mode === 'wide') mode = 'free'; }; $('out').onclick = () => { goal.dist *= 1.33; clampCam(); if (mode === 'wide') mode = 'free'; };
   let night = saved.night ? 1 : 0, nightGoal = night;
-  const label = () => { $('night').textContent = nightGoal ? 'Jour' : 'Nuit'; }; label();
+  const label = () => { $('night').ariaLabel = nightGoal ? 'Jour' : 'Nuit'; $('night').classList.toggle('on', !!nightGoal); }; label();
   $('night').onclick = () => { nightGoal = 1 - nightGoal; label(); };
-
-  // ---- mini-carte ----
-  const map = $('map'), mc = map.getContext('2d'), back = document.createElement('canvas'); back.width = back.height = 264; map.width = map.height = 264;
-  { const c = back.getContext('2d'), R = 72, u = 264 / (2 * R), off = (1 - R / W.S) / 2 * ground.width; c.imageSmoothingQuality = 'high'; c.drawImage(ground, off, off, ground.width - 2 * off, ground.width - 2 * off, 0, 0, 264, 264); const im = c.getImageData(0, 0, 264, 264);
-    for (let j = 0; j < 264; j++) for (let i = 0; i < 264; i++) { const h = W.height(i / u - R, j / u - R); if (h < W.WATER) { const o = (j * 264 + i) * 4; im.data.set([48, 132, 168], o); } } c.putImageData(im, 0, 0);
-    c.setTransform(u, 0, 0, u, 132, 132); const b = (x, z, w, d, ry, f) => { c.save(); c.translate(x, z); c.rotate(-ry); c.fillStyle = f; c.fillRect(-w / 2, -d / 2, w, d); c.restore(); };
-    b(0, 0, 4.5, 11, 0, '#d8cfc0'); for (const h of W.HOUSES) b(h.x, h.z, h.w + 1, h.d + 1, h.ry, '#b3432c'); b(W.CHURCH.x, W.CHURCH.z, 7, 12, 0, '#59657c'); b(W.MILL.x, W.MILL.z, 6, 5, 0, '#8a5d3b'); b(W.BARN.x, W.BARN.z, 7, 6, W.BARN.ry, '#8a3026'); b(W.WINDMILL.x, W.WINDMILL.z, 5, 5, .7, '#f3e9d6'); b(0, 65, 3, 15, 0, '#a8743f');
-    c.strokeStyle = '#5b5a62'; c.lineWidth = 2.4; c.strokeRect(-14, -48, 28, 28); b(0, -39, 13, 10, 0, '#3565a8'); for (const x of [-14, 14]) for (const z of [-48, -20]) b(x, z, 5, 5, 0, '#3565a8'); }
-  map.addEventListener('click', (e) => { const r = map.getBoundingClientRect(); goTo(((e.clientX - r.left) / r.width - .5) * 144, ((e.clientY - r.top) / r.height - .5) * 144); });
-  const drawMap = () => { mc.drawImage(back, 0, 0); const u = 264 / 144, q = (x) => 132 + x * u; mc.fillStyle = '#fff7dc'; for (const f of folk) { mc.beginPath(); mc.arc(q(f.x), q(f.z), 2.6, 0, 7); mc.fill(); } mc.save(); mc.translate(q(hero.x), q(hero.z)); mc.rotate(Math.PI - hero.g.rotation.y); mc.fillStyle = '#ffd23f'; mc.strokeStyle = '#2b2340'; mc.lineWidth = 2.5; mc.beginPath(); mc.moveTo(0, -11); mc.lineTo(8, 8); mc.lineTo(0, 4); mc.lineTo(-8, 8); mc.closePath(); mc.fill(); mc.stroke(); mc.restore(); };
 
   // ---- boucle ----
   const day = { bg: '#7fb550', sun: '#ffedcc', sky: '#d6e9ff', gr: '#90945e' }, dark = { bg: '#0a1a38', sun: '#8fb0ff', sky: '#5570b8', gr: '#1f2740' }, A = new THREE.Color(), mixc = (t, k) => t.set(day[k]).lerp(A.set(dark[k]), night);
-  let last = performance.now(), T = 0, place = '', tick = 0;
-  const setPlace = () => { const p = W.PLACES.find((p) => Math.hypot(hero.x - p.x, hero.z - p.z) < p.r), n = mode === 'wide' ? 'Village de Valbourg' : p ? p.n : 'Forêt de Valbourg'; if (n !== place) { place = n; $('place').textContent = n; } };
+  let last = performance.now(), T = 0;
   function frame(now) {
     const dt = Math.min(.05, (now - last) / 1000); last = now; T += dt; const mt = calm ? 0 : T;
     // héros
     let ix = 0, iz = 0; for (const k of keys) { ix += DIR[k][0]; iz += DIR[k][1]; }
     let v;
-    if (ix || iz) { follow(); $('tip').hidden = true; hero.path = []; mark.visible = false; const l = Math.hypot(ix, iz), c = Math.cos(cam.yaw), s = Math.sin(cam.yaw), dx = (ix * c + iz * s) / l, dz = (-ix * s + iz * c) / l, st = hero.speed * dt; if (W.free(hero.x + dx * st, hero.z)) hero.x += dx * st; if (W.free(hero.x, hero.z + dz * st)) hero.z += dz * st; hero.dir = Math.atan2(dx, dz); v = 1; }
+    if (ix || iz) { follow(); hero.path = []; mark.visible = false; const l = Math.hypot(ix, iz), c = Math.cos(cam.yaw), s = Math.sin(cam.yaw), dx = (ix * c + iz * s) / l, dz = (-ix * s + iz * c) / l, st = hero.speed * dt; if (W.free(hero.x + dx * st, hero.z)) hero.x += dx * st; if (W.free(hero.x, hero.z + dz * st)) hero.z += dz * st; hero.dir = Math.atan2(dx, dz); v = 1; }
     else v = move(hero, dt);
     pose(hero, v, dt); if (!hero.path.length) mark.visible = false; mark.scale.setScalar(1 + .15 * Math.sin(T * 6));
     for (const f of folk) { let w = move(f, dt); if (!w && (f.wait -= dt) < 0) { const p = pick(spots); f.path = W.findPath(f.x, f.z, p[0] + rnd(-1, 1), p[1] + rnd(-1, 1)); f.wait = rnd(2, 8); } pose(f, w, dt); }
@@ -155,7 +144,6 @@ function start(saved) {
     const e = calm ? 1 : 1 - Math.exp(-dt * 5); for (const k in cam) cam[k] += (goal[k] - cam[k]) * e;
     const ty = Math.max(0, groundY(cam.x, cam.z)) * (mode === 'wide' ? 0 : 1); frame.ty = lerp(frame.ty ?? ty, ty, e);
     const ch = Math.cos(cam.pitch) * cam.dist; camera.position.set(cam.x + Math.sin(cam.yaw) * ch, frame.ty + Math.sin(cam.pitch) * cam.dist, cam.z + Math.cos(cam.yaw) * ch); camera.lookAt(cam.x, frame.ty, cam.z);
-    if (tick++ % 6 === 0) { drawMap(); setPlace(); }
     renderer.render(scene, camera); requestAnimationFrame(frame);
   }
   window.claude?.hot?.snapshot(() => ({ hero: [hero.x, hero.z], night: nightGoal, mode }));

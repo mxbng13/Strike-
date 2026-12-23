@@ -85,15 +85,6 @@ export function pathDist(x, z) {      // distance au bord du chemin le plus proc
   }
   return best;
 }
-// Lieux nommés (nom affiché quand le héros y entre)
-export const PLACES = [
-  { n: 'Château de Valbourg', x: 0, z: -34, r: 16 }, { n: 'Pont de pierre', x: 0, z: 0, r: 5.5 },
-  { n: 'Grand-place', x: 0, z: 22, r: 9 }, { n: 'Église Saint-Aubin', x: -24.5, z: 13, r: 8 },
-  { n: 'Moulin à eau', x: 23, z: 10.5, r: 5.5 }, { n: 'Moulin à vent', x: 39, z: 35, r: 8 },
-  { n: 'Bergerie', x: 22, z: 44, r: 10 }, { n: 'Champs du sud', x: -26, z: 43, r: 11 },
-  { n: 'Route du sud', x: 0, z: 70, r: 9 }, { n: 'Cabane du bûcheron', x: -34, z: -16, r: 7 },
-  { n: 'Pierres anciennes', x: 35, z: -17, r: 8 }, { n: 'Village de Valbourg', x: 0, z: 26, r: 38 },
-];
 
 // ---- obstacles et chemins ---------------------------------------------
 const N = S * 2 + 1, blocked = new Uint8Array(N * N);
