@@ -19,7 +19,7 @@ def lute(n, d=1.8):                       # corde pincée (Karplus-Strong)
     s = lfilter([1], a, ex); return s / (np.abs(s).max() + 1e-9) * np.minimum(1, np.linspace(8, 0, len(s)))
 def flute(n, d):
     t = np.arange(int(d * SR)) / SR; vib = 1 + .004 * np.sin(2 * np.pi * 5.2 * t) * np.minimum(1, t * 3); ph = 2 * np.pi * np.cumsum(f(n) * vib) / SR
-    s = np.sin(ph) + .28 * np.sin(2 * ph) + .1 * np.sin(3 * ph) + .02 * filt(rng.normal(size=len(t)), 1500, 6000)
+    s = np.sin(ph) + .28 * np.sin(2 * ph) + .1 * np.sin(3 * ph)
     return s * np.minimum(1, t / .05) * np.minimum(1, (d - t) / .09)
 def brass(n, d):
     t = np.arange(int(d * SR)) / SR; s = sum(np.sin(2 * np.pi * f(n) * k * (1 + dt) * t) / k ** 1.25 for k in range(1, 9) for dt in (0, .003)); return filt(s, hi=2600) * np.minimum(1, t / .04) * np.minimum(1, (d - t) / .12) * .5
@@ -27,12 +27,8 @@ def pad(ns, d):
     t = np.arange(int(d * SR)) / SR; s = sum(np.sin(2 * np.pi * f(n) * (1 + q) * t + k) / k ** 1.7 for n in ns for k in (1, 2, 3) for q in (-.002, .002)); return s * np.minimum(1, t / .5) * np.minimum(1, (d - t) / .6) / len(ns)
 def drum(fr=62, d=.5):
     t = np.arange(int(d * SR)) / SR; return np.sin(2 * np.pi * (fr * t + 3 * (1 - np.exp(-t * 26)))) * np.exp(-t * 8) + .15 * filt(rng.normal(size=len(t)), 200, 2500) * np.exp(-t * 60)
-def tamb():
-    t = np.arange(int(.13 * SR)) / SR; return filt(rng.normal(size=len(t)), 6500) * np.exp(-t * 38)
-def whoosh(d=.7):
-    t = np.linspace(0, 1, int(d * SR)); return filt(rng.normal(size=len(t)), 350, 3200) * np.sin(np.pi * t) ** 3
 def boom():
-    t = np.arange(int(1.3 * SR)) / SR; return np.sin(2 * np.pi * (45 * t + 2 * (1 - np.exp(-t * 14)))) * np.exp(-t * 4) + .5 * filt(rng.normal(size=len(t)), 60, 900) * np.exp(-t * 6) + .1 * filt(rng.normal(size=len(t)), 3000) * np.exp(-((t - .4) * 5) ** 2)
+    t = np.arange(int(1.3 * SR)) / SR; return np.sin(2 * np.pi * (45 * t + 2 * (1 - np.exp(-t * 14)))) * np.exp(-t * 4)
 def bell(n, d=1.6):
     t = np.arange(int(d * SR)) / SR; return sum(np.sin(2 * np.pi * f(n) * r * t) * a * np.exp(-t * k) for r, a, k in ((1, 1, 3), (2.01, .5, 5), (3.02, .3, 7), (5.4, .12, 11)))
 
@@ -50,7 +46,6 @@ def section(t0, t1, ch, full, mel=None, g=1):
         if e == 0: add(m, pad(tri, b * 4.3), t, .05 * g)
         if full:
             if e in (0, 3, 4): add(m, drum(), t, .55 if e != 3 else .3)
-            add(m, tamb(), t, .1 if e % 2 else .05)
         if mel is not None and mel[k % 32]:
             q = 1
             while q < 4 and k + q < 1e9 and not mel[(k + q) % 32]: q += 1
@@ -66,8 +61,7 @@ for n in (62, 66, 69, 74): add(m, brass(n, 1.6), T['end'] - 1.55, .06); add(m, l
 add(m, boom(), T['end'] - 1.55, .4)
 ir = rng.normal(size=int(1.3 * SR)) * np.exp(-np.arange(int(1.3 * SR)) / SR * 5); wet = fftconvolve(m, filt(ir, 250, 5000))[:len(m)]; m = m + wet / (np.abs(wet).max() + 1e-9) * np.abs(m).max() * .28
 fx = np.zeros(N + SR * 3)
-for t in T['cuts']: add(fx, whoosh(), t - .33, .32)
-add(fx, whoosh(2.4), .2, .4); add(fx, boom(), sad + .1, .5)
+add(fx, boom(), sad + .1, .5)
 q = np.arange(int(.03 * SR)) / SR; key = filt(rng.normal(size=len(q)), 1500, 7000) * np.exp(-q * 220)
 for i in range(22): add(fx, key, T['type'][0] + (T['type'][1] - T['type'][0]) * i / 22 + rng.uniform(-.01, .01), .3)
 add(fx, bell(88, .9) + bell(93, .9), T['type'][1] + .15, .09)
