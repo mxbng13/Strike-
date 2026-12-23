@@ -117,8 +117,8 @@ function start(saved) {
   // ---- boucle ----
   const day = { bg: '#7fb550', sun: '#ffedcc', sky: '#d6e9ff', gr: '#90945e' }, dark = { bg: '#0a1a38', sun: '#8fb0ff', sky: '#5570b8', gr: '#1f2740' }, A = new THREE.Color(), mixc = (t, k) => t.set(day[k]).lerp(A.set(dark[k]), night);
   let last = performance.now(), T = 0;
-  function frame(now) {
-    const dt = Math.min(.05, (now - last) / 1000); last = now; T += dt; const mt = calm ? 0 : T;
+  function update(dt) {
+    T += dt; const mt = calm ? 0 : T;
     // héros
     let ix = 0, iz = 0; for (const k of keys) { ix += DIR[k][0]; iz += DIR[k][1]; }
     let v;
@@ -139,6 +139,9 @@ function start(saved) {
     mixc(scene.background, 'bg'); mixc(sun.color, 'sun'); mixc(hemi.color, 'sky'); mixc(hemi.groundColor, 'gr'); sun.intensity = lerp(3.3, .75, night); hemi.intensity = lerp(1.35, .85, night);
     mats.glow.emissiveIntensity = night * 2.2; halo.opacity = night; for (const l of bulbs) l.intensity = l.userData.p * night;
     sun.position.set(-100, 180, 83);
+  }
+  function frame(now) {
+    const dt = Math.min(.05, (now - last) / 1000); last = now; update(dt);
     // caméra
     if (mode === 'hero') { goal.x = hero.x; goal.z = hero.z; }
     const e = calm ? 1 : 1 - Math.exp(-dt * 5); for (const k in cam) cam[k] += (goal[k] - cam[k]) * e;
@@ -146,6 +149,8 @@ function start(saved) {
     const ch = Math.cos(cam.pitch) * cam.dist; camera.position.set(cam.x + Math.sin(cam.yaw) * ch, frame.ty + Math.sin(cam.pitch) * cam.dist, cam.z + Math.cos(cam.yaw) * ch); camera.lookAt(cam.x, frame.ty, cam.z);
     renderer.render(scene, camera); requestAnimationFrame(frame);
   }
+  // tournage d'une vidéo (tools/village-video) : le film pilote le temps et la caméra
+  if (window.FILM) { $('load').remove(); window.FILM({ scene, camera, renderer, world, mats, hero, folk, spot, flagMat, update, setNight: (n) => { night = nightGoal = n; } }); return; }
   window.claude?.hot?.snapshot(() => ({ hero: [hero.x, hero.z], night: nightGoal, mode }));
   requestAnimationFrame((t) => { last = t; frame(t); $('load').remove(); });
 }
