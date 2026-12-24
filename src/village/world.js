@@ -43,7 +43,6 @@ const ring = [25, 65, 115, 155, 205, 245, 295, 335].map((a) => {
   const r = a * Math.PI / 180, x = 15 * Math.cos(r), z = SQUARE.z + 15 * Math.sin(r);
   return { x, z, ry: face(x, z, 0, SQUARE.z) };
 });
-const ROOFS = ['#c4512f', '#b3432c', '#cf6a35', '#a83d33', '#7a5a8c', '#3f7f86'];
 const kinds = ['tavern', 'house', 'bakery', 'house', 'house', 'forge', 'house', 'house'];
 export const HOUSES = [
   ...ring.map((r, i) => ({ ...r, w: 6 + (i % 3) * 0.5, d: 5.2, h: i % 2 ? 2.9 : 4.6, kind: kinds[i] })),
@@ -53,7 +52,7 @@ export const HOUSES = [
   { x: -7, z: 43.5, ry: Math.PI / 2, w: 6, d: 5, h: 4.4 }, { x: 7, z: 43.5, ry: -Math.PI / 2, w: 6, d: 5, h: 2.9 },
   { x: 7.4, z: 52, ry: -Math.PI / 2, w: 6, d: 5, h: 4.2 }, { x: -7, z: 52, ry: Math.PI / 2, w: 5.6, d: 4.8, h: 2.8 },
   { x: -34, z: -17.5, ry: 0.5, w: 5.4, d: 4.6, h: 2.7, kind: 'cabin' },
-].map((h, i) => ({ kind: 'house', roof: ROOFS[(i * 5 + 1) % ROOFS.length], ...h }));
+].map((h, i) => ({ kind: 'house', style: ['', 'thatch', '', 'stone', ''][i % 5], ...h }));
 
 export const CHURCH = { x: -24.5, z: 11.5, w: 6.4, d: 10 };
 export const MILL = { x: 23, z: 9.9, w: 6, d: 4.6 };           // moulin à eau
@@ -89,7 +88,7 @@ export function pathDist(x, z) {      // distance au bord du chemin le plus proc
 // ---- obstacles et chemins ---------------------------------------------
 const N = S * 2 + 1, blocked = new Uint8Array(N * N);
 const id = (i, j) => j * N + i, cell = (v) => Math.min(N - 1, Math.max(0, Math.round(v) + S));
-const obstacles = [];
+export const obstacles = [];
 export const circle = (x, z, r) => obstacles.push([x, z, r]);
 export const rect = (x, z, w, d, ry = 0) => obstacles.push([x, z, w / 2, d / 2, Math.cos(ry), Math.sin(ry)]);
 export function near(x, z, m) {       // un obstacle à moins de m ?

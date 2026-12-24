@@ -18,7 +18,7 @@ window.FILM = async (g) => {
   // ---- décor : drapeaux, trône, plaine dégagée pour la bataille ----
   const fc = document.createElement('canvas'); fc.width = 96; fc.height = 64; { const c = fc.getContext('2d'); ['#1f3f9e', '#ffffff', '#e1303a'].forEach((f, i) => { c.fillStyle = f; c.fillRect(i * 32, 0, 32, 64); }); }
   const ft = new THREE.CanvasTexture(fc); ft.colorSpace = THREE.SRGBColorSpace; g.flagMat.map = ft; g.flagMat.color.set('#fff'); g.flagMat.needsUpdate = true;
-  scene.traverse((o) => { if (o.material === g.flagMat) o.parent.scale.setScalar(1.7); if (o.isInstancedMesh && o.material === paint) { for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, mt); const x = mt.elements[12], z = mt.elements[14]; if (Math.abs(x) < 27 && z > 57 && z < 160) o.setMatrixAt(i, zero); } o.instanceMatrix.needsUpdate = true; } });
+  scene.traverse((o) => { if (o.material === g.flagMat) o.parent.scale.setScalar(1.7); if (o.userData.plant) { for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, mt); const x = mt.elements[12], z = mt.elements[14]; if (Math.abs(x) < 27 && z > 57 && z < 160) o.setMatrixAt(i, zero); } o.instanceMatrix.needsUpdate = true; } });
   const TH = { x: 0, y: W.CASTLE.y, z: -29.5 }, k = new Kit();
   k.box('#b7b0a4', 5, .3, 4, 0, 0, 0); k.box('#c9c2b5', 3.8, .3, 3, 0, .3, -.2); k.box('#b3263a', 1.5, .04, 9, 0, .02, 5.5); k.box('#b3263a', 1.5, .34, .1, 0, 0, 2.03); k.box('#b3263a', 1.5, .05, 2, 0, .59, .9);
   k.box('#8a5a2c', 1.9, .8, 1.5, 0, .6, -.5); k.box('#b3263a', 1.5, .16, 1.3, 0, 1.4, -.4); k.box('#8a5a2c', 1.9, 3.1, .35, 0, .6, -1.2); k.box('#b3263a', 1.4, 1.7, .1, 0, 1.65, -1.0);

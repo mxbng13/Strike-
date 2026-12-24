@@ -3,11 +3,13 @@ import * as THREE from 'three';
 import * as W from './world.js';
 import { Kit } from './kit.js';
 import { buildWorld } from './build.js';
-import { paintGround, makeTerrain, makeOutskirts, makeWater } from './ground.js';
+import { makeTerrain, makeWater } from './ground.js';
+import { loadTextures, makeMaterials, skyEnv } from './tex.js';
+import { natureMaterials } from './nature.js';
 const { rnd, pick, groundY, lerp } = W, $ = (i) => document.getElementById(i);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-function start(saved) {
+function start(saved, T) {
   const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), antialias: true, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(20, 1, 5, 900);
@@ -15,10 +17,10 @@ function start(saved) {
   const sun = new THREE.DirectionalLight('#fff', 3), hemi = new THREE.HemisphereLight('#cfe6ff', '#8a8f5a', 1.5);
   sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -.0004; sun.shadow.normalBias = .06;
   Object.assign(sun.shadow.camera, { left: -125, right: 125, top: 100, bottom: -100, near: 40, far: 420 }); scene.add(sun, sun.target, hemi);
-  const mats = { paint: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9 }), glow: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .4, emissive: '#ffb347', emissiveIntensity: 0 }) };
-
-  const ground = paintGround(), terrain = makeTerrain(ground, renderer), water = makeWater(); scene.add(terrain, makeOutskirts(), water);
-  const world = buildWorld(scene, mats); W.bakeGrid();
+  scene.environment = skyEnv(renderer);
+  const mats = makeMaterials(T); natureMaterials(mats);
+  const water = makeWater(), world = buildWorld(scene, mats); W.bakeGrid();
+  const [terrain, outskirts] = makeTerrain(T); scene.add(terrain, outskirts, water);
 
   // ---- lumières de nuit ----
   const gc = document.createElement('canvas'); gc.width = gc.height = 64; { const c = gc.getContext('2d'), r = c.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,200,110,.9)'); r.addColorStop(.3, 'rgba(255,170,70,.35)'); r.addColorStop(1, 'rgba(255,150,50,0)'); c.fillStyle = r; c.fillRect(0, 0, 64, 64); }
@@ -74,8 +76,8 @@ function start(saved) {
   const bm = new THREE.MeshStandardMaterial({ color: '#ffffff', side: THREE.DoubleSide });
   const birds = Array.from({ length: 7 }, (_, i) => { const g = new THREE.Group(), a = new THREE.Mesh(wing, bm), b = new THREE.Mesh(wing, bm); b.scale.x = -1; g.add(a, b); g.o = { r: rnd(20, 50), y: rnd(17, 23), s: rnd(.1, .17), p: i * .9, x: rnd(-10, 10), z: rnd(-10, 20) }; scene.add(g); return { g, a, b }; });
   // fumée
-  const puffs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.5, 1), new THREE.MeshStandardMaterial({ color: '#f4f1ec', transparent: true, opacity: .55, depthWrite: false }), world.smoke.length * 5); puffs.frustumCulled = false; scene.add(puffs);
-  const o3 = new THREE.Object3D();
+  const pc = document.createElement('canvas'); pc.width = pc.height = 64; { const c = pc.getContext('2d'); for (let i = 0; i < 26; i++) { const a = i * 2.4, r = Math.sqrt(i / 26) * 17, x = 32 + Math.cos(a) * r, y = 32 + Math.sin(a) * r, f = c.createRadialGradient(x, y, 0, x, y, 14); f.addColorStop(0, 'rgba(236,232,226,.16)'); f.addColorStop(1, 'rgba(236,232,226,0)'); c.fillStyle = f; c.fillRect(0, 0, 64, 64); } }
+  const pt = new THREE.CanvasTexture(pc), puffs = world.smoke.flatMap((_, i) => Array.from({ length: 6 }, (_, j) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: pt, transparent: true, depthWrite: false, rotation: i + j * 1.7 })); scene.add(s); return s; }));
   // repère de destination
   const mark = new THREE.Mesh(new THREE.RingGeometry(.5, .72, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffe27a', transparent: true, depthWrite: false })); mark.visible = false; scene.add(mark);
 
@@ -86,7 +88,8 @@ function start(saved) {
   const clampCam = () => { goal.dist = Math.min(760, Math.max(30, goal.dist)); goal.pitch = Math.min(1.55, Math.max(.6, goal.pitch)); goal.x = Math.min(76, Math.max(-76, goal.x)); goal.z = Math.min(76, Math.max(-70, goal.z)); };
   function setMode(m) { mode = m; if (m === 'wide') Object.assign(goal, wide, { dist: wideDist() }); if (m === 'hero') { goal.dist = closeDist(); goal.pitch = 1.25; } $('view').ariaLabel = m === 'hero' ? 'Vue d’ensemble' : 'Suivre le héros'; }
   function follow() { if (mode === 'wide') setMode('hero'); else if (mode === 'free') { mode = 'hero'; $('view').ariaLabel = 'Vue d’ensemble'; } }
-  const resize = () => { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); if (mode === 'wide') { goal.dist = wideDist(); if (!cam.dist) cam.dist = goal.dist; } };
+  let quality = 1, slow = 0, seen = 0, tick = 0;      // la finesse de l'image s'adapte à l'appareil
+  const resize = () => { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * quality); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); if (mode === 'wide') { goal.dist = wideDist(); if (!cam.dist) cam.dist = goal.dist; } };
   addEventListener('resize', resize); resize();
   setMode(saved.mode === 'hero' ? 'hero' : 'wide');
 
@@ -115,16 +118,16 @@ function start(saved) {
   $('night').onclick = () => { nightGoal = 1 - nightGoal; label(); };
 
   // ---- boucle ----
-  const day = { bg: '#7fb550', sun: '#ffedcc', sky: '#d6e9ff', gr: '#90945e' }, dark = { bg: '#0a1a38', sun: '#8fb0ff', sky: '#5570b8', gr: '#1f2740' }, A = new THREE.Color(), mixc = (t, k) => t.set(day[k]).lerp(A.set(dark[k]), night);
-  let last = performance.now(), T = 0;
+  const day = { bg: '#5d6f38', sun: '#ffe8c4', sky: '#cfe2ff', gr: '#6f6a48' }, dark = { bg: '#0a1a38', sun: '#8fb0ff', sky: '#5570b8', gr: '#1f2740' }, A = new THREE.Color(), mixc = (t, k) => t.set(day[k]).lerp(A.set(dark[k]), night);
+  let last = performance.now(), T0 = 0;
   function update(dt) {
-    T += dt; const mt = calm ? 0 : T;
+    T0 += dt; const mt = calm ? 0 : T0;
     // héros
     let ix = 0, iz = 0; for (const k of keys) { ix += DIR[k][0]; iz += DIR[k][1]; }
     let v;
     if (ix || iz) { follow(); hero.path = []; mark.visible = false; const l = Math.hypot(ix, iz), c = Math.cos(cam.yaw), s = Math.sin(cam.yaw), dx = (ix * c + iz * s) / l, dz = (-ix * s + iz * c) / l, st = hero.speed * dt; if (W.free(hero.x + dx * st, hero.z)) hero.x += dx * st; if (W.free(hero.x, hero.z + dz * st)) hero.z += dz * st; hero.dir = Math.atan2(dx, dz); v = 1; }
     else v = move(hero, dt);
-    pose(hero, v, dt); if (!hero.path.length) mark.visible = false; mark.scale.setScalar(1 + .15 * Math.sin(T * 6));
+    pose(hero, v, dt); if (!hero.path.length) mark.visible = false; mark.scale.setScalar(1 + .15 * Math.sin(T0 * 6));
     for (const f of folk) { let w = move(f, dt); if (!w && (f.wait -= dt) < 0) { const p = pick(spots); f.path = W.findPath(f.x, f.z, p[0] + rnd(-1, 1), p[1] + rnd(-1, 1)); f.wait = rnd(2, 8); } pose(f, w, dt); }
     for (const b of beasts) { const w = move(b, dt); if (!w && (b.wait -= dt) < 0) { b.path = [[b.hx + rnd(-b.rx, b.rx), b.hz + rnd(-b.rz, b.rz)]]; b.wait = rnd(2, 7); } pose(b, w, dt); }
     // décor animé
@@ -133,10 +136,10 @@ function start(saved) {
     const p = fg.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i); p.setZ(i, Math.sin(x * 3.2 - mt * 5) * .16 * x); } p.needsUpdate = true; fg.computeVertexNormals();
     world.boats.forEach((b, i) => { b.position.y = W.WATER + Math.sin(mt * 1.3 + i) * .06; b.rotation.z = Math.sin(mt + i * 2) * .05; });
     birds.forEach(({ g, a, b }) => { const o = g.o, t = mt * o.s + o.p; g.position.set(o.x + Math.cos(t) * o.r, o.y, o.z + Math.sin(t) * o.r); g.rotation.y = -t; const f = Math.sin(mt * 7 + o.p) * .5; a.rotation.z = f; b.rotation.z = -f; });
-    world.smoke.forEach((s, i) => { for (let j = 0; j < 5; j++) { const t = (mt * .16 + j / 5 + i * .37) % 1; o3.position.set(s.x + t * t * 2.2, s.y + t * 4, s.z + Math.sin(t * 5 + i) * .25); o3.scale.setScalar(Math.sin(Math.min(1, t * 1.15) * Math.PI) * (.35 + t * .95) + .001); o3.updateMatrix(); puffs.setMatrixAt(i * 5 + j, o3.matrix); } }); puffs.instanceMatrix.needsUpdate = true;
+    world.smoke.forEach((s, i) => { for (let j = 0; j < 6; j++) { const t = (mt * .13 + j / 6 + i * .37) % 1, p = puffs[i * 6 + j]; p.position.set(s.x + t * t * 2.6, s.y + t * 4.6, s.z + Math.sin(t * 5 + i) * .25); p.scale.setScalar(.7 + t * 2.3); p.material.opacity = Math.sin(Math.sqrt(t) * Math.PI) * lerp(.8, .3, night); } });
     // jour / nuit
     night += (nightGoal - night) * Math.min(1, dt * 2.2);
-    mixc(scene.background, 'bg'); mixc(sun.color, 'sun'); mixc(hemi.color, 'sky'); mixc(hemi.groundColor, 'gr'); sun.intensity = lerp(3.3, .75, night); hemi.intensity = lerp(1.35, .85, night);
+    mixc(scene.background, 'bg'); mixc(sun.color, 'sun'); mixc(hemi.color, 'sky'); mixc(hemi.groundColor, 'gr'); sun.intensity = lerp(3.7, .75, night); hemi.intensity = lerp(.55, .6, night); scene.environmentIntensity = lerp(.6, .1, night);
     mats.glow.emissiveIntensity = night * 2.2; halo.opacity = night; for (const l of bulbs) l.intensity = l.userData.p * night;
     sun.position.set(-100, 180, 83);
   }
@@ -147,12 +150,16 @@ function start(saved) {
     const e = calm ? 1 : 1 - Math.exp(-dt * 5); for (const k in cam) cam[k] += (goal[k] - cam[k]) * e;
     const ty = Math.max(0, groundY(cam.x, cam.z)) * (mode === 'wide' ? 0 : 1); frame.ty = lerp(frame.ty ?? ty, ty, e);
     const ch = Math.cos(cam.pitch) * cam.dist; camera.position.set(cam.x + Math.sin(cam.yaw) * ch, frame.ty + Math.sin(cam.pitch) * cam.dist, cam.z + Math.cos(cam.yaw) * ch); camera.lookAt(cam.x, frame.ty, cam.z);
+    slow += dt; if (++seen === 45) { if (slow / seen > 1 / 32 && quality > .5) { quality *= .82; resize(); } slow = seen = 0; }
+    renderer.shadowMap.needsUpdate = tick++ % (quality < .8 ? 4 : 2) === 0;
     renderer.render(scene, camera); requestAnimationFrame(frame);
   }
   // tournage d'une vidéo (tools/village-video) : le film pilote le temps et la caméra
   if (window.FILM) { $('load').remove(); window.FILM({ scene, camera, renderer, world, mats, person, hero, folk, spot, flagMat, update, setNight: (n) => { night = nightGoal = n; } }); return; }
+  renderer.shadowMap.autoUpdate = false;
   window.claude?.hot?.snapshot(() => ({ hero: [hero.x, hero.z], night: nightGoal, mode }));
   requestAnimationFrame((t) => { last = t; frame(t); $('load').remove(); });
 }
-const boot = (d) => setTimeout(() => { try { start(d || {}); } catch (e) { console.error(e); $('load').textContent = 'La 3D n’a pas pu démarrer : ce navigateur ne semble pas prendre en charge WebGL.'; } }, 30);
+const fail = (e) => { console.error(e); $('load').textContent = 'La 3D n’a pas pu démarrer : ce navigateur ne semble pas prendre en charge WebGL.'; };
+const tex = loadTextures(), boot = (d) => tex.then((T) => start(d || {}, T)).catch(fail);
 if (window.claude?.hot?.ready) window.claude.hot.ready(boot); else boot(window.claude?.hot?.data);
