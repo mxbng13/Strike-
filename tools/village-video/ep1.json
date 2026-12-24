@@ -1,0 +1,3 @@
+{ "texte": ["Ce village a été créé en France.", "Il a une grande place, avec son marché, des moulins, et des champs.", "Et surtout, un immense château !", "Mais malheureusement, il ne contient pas de roi.",
+  "Écris « Je veux devenir le roi » dans les commentaires, pour le diriger !", "Celui qui aura le plus de likes sera nommé roi,", "et il pourra choisir le nom de ce village !"],
+  "pauses": [0.9, 1.9, 0.55, 1.3, 0.9, 0.7, 0.4], "fin": 3.6 }

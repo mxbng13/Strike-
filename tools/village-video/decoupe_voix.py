@@ -1,7 +1,7 @@
-"""Découpe une lecture complète en phrases : decoupe_voix.py <lecture.wav> <mots.json> <dossier> → c0_0.wav … + mots.json"""
+"""Découpe une lecture complète en phrases : decoupe_voix.py <épisode.json> <lecture.wav> <mots.json> <dossier> → c0_0.wav … + mots.json"""
 import sys, json, re, difflib, numpy as np, soundfile as sf
-F, MJ, D = sys.argv[1:]
-src = open(__file__.replace('decoupe_voix', 'montage_voix'), encoding='utf8').read(); TXT = eval(re.search(r'TXT = (\[.*?\])\n', src, re.S).group(1))
+EPJ, F, MJ, D = sys.argv[1:]
+TXT = json.load(open(EPJ, encoding='utf8'))['texte']
 norm = lambda s: re.sub(r"[^\w']", '', s.lower()); h = [w for w in json.load(open(MJ))[F.split('/')[-1]] if norm(w[0])]
 ws = [(norm(w), i) for i, t in enumerate(TXT) for w in t.split() if norm(w)]
 m = {}

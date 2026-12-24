@@ -1,10 +1,8 @@
-"""Monte la voix off : montage_voix.py <dossier> <timing.json> prise0 prise1 … → voix.wav + timing.json (mots calés)."""
+"""Monte la voix off : montage_voix.py <épisode.json> <dossier> <timing.json> prise0 prise1 … → voix.wav + timing.json (mots calés)."""
 import sys, json, re, difflib, numpy as np, soundfile as sf
 from scipy.signal import resample_poly, butter, sosfilt, lfilter
-D, OUT, *P = sys.argv[1:]; SR = 48000
-TXT = ["Ce village a été créé en France.", "Il a une grande place, avec son marché, des moulins, et des champs.", "Et surtout, un immense château !", "Mais malheureusement, il ne contient pas de roi.",
-       "Écris « Je veux devenir le roi » dans les commentaires, pour le diriger !", "Celui qui aura le plus de likes sera nommé roi,", "et il pourra choisir le nom de ce village !"]
-GAP = [.9, 1.9, .55, 1.3, .9, .7, .4]; mots = json.load(open(D + '/mots.json')); norm = lambda s: re.sub(r"[^\w']", '', s.lower())
+EPJ, D, OUT, *P = sys.argv[1:]; SR = 48000
+EP = json.load(open(EPJ, encoding='utf8')); TXT, GAP = EP['texte'], EP['pauses']; mots = json.load(open(D + '/mots.json')); norm = lambda s: re.sub(r"[^\w']", '', s.lower())
 t = 0; parts = []; lines = []; words = []
 for i, take in enumerate(P):
     f = f'c{i}_{take}.wav'; a, sr = sf.read(f'{D}/{f}'); a = resample_poly(a, SR // 1000, sr // 1000)
@@ -22,10 +20,11 @@ for i, take in enumerate(P):
         if T[j] is None:
             a0 = T[j - 1][1] if j else 0; n = next((q for q in range(j, len(T)) if T[q]), None); a1 = T[n][0] if n else dur; n = n or len(T); st = (a1 - a0) / (n - j); T[j] = (a0, a0 + st)
     words += [{'w': re.sub('[«»!]', '', w), 's': round(s + x[0], 3), 'e': round(s + x[1], 3), 'l': i} for w, x in zip(ws, T)]; t += dur
-end = t + 3.6; out = np.zeros(int(end * SR))
+end = t + EP['fin']; out = np.zeros(int(end * SR))
 for s, a in parts: i = int(s * SR); out[i:i + len(a)] += a
 sf.write(D + '/voix.wav', out, SR)
-W = lambda l, r, d: next((w['s'] for w in words if w['l'] == l and re.search(r, w['w'], re.I)), d); S = [l['s'] for l in lines]
-cuts = [W(0, 'france', S[0]) - .12, lines[0]['e'] + .25, S[1] - .1, W(1, 'march', S[1]), W(1, 'moulin', S[1]), W(1, 'champ', S[1]), S[2] - .15, W(2, 'immense', S[2]), S[4] - .1, S[5] - .1, S[6] - .1]
-json.dump({'end': round(end, 3), 'lines': lines, 'words': words, 'cuts': cuts, 'type': [W(4, 'veux', S[4]) - .35, W(4, 'roi', S[4]) + .2]}, open(OUT, 'w'), ensure_ascii=False)
+T = {'end': round(end, 3), 'nom': EP.get('nom'), 'lines': lines, 'words': words}
+if len(TXT) == 7:                         # épisode 1 : la frappe du commentaire (sons de clavier)
+    W = lambda r: next(w['s'] for w in words if w['l'] == 4 and re.search(r, w['w'], re.I)); T['type'] = [W('veux') - .35, W('roi') + .2]
+json.dump(T, open(OUT, 'w'), ensure_ascii=False)
 print('durée', round(end, 1))

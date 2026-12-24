@@ -150,7 +150,7 @@ function start(saved) {
     renderer.render(scene, camera); requestAnimationFrame(frame);
   }
   // tournage d'une vidéo (tools/village-video) : le film pilote le temps et la caméra
-  if (window.FILM) { $('load').remove(); window.FILM({ scene, camera, renderer, world, mats, hero, folk, spot, flagMat, update, setNight: (n) => { night = nightGoal = n; } }); return; }
+  if (window.FILM) { $('load').remove(); window.FILM({ scene, camera, renderer, world, mats, person, hero, folk, spot, flagMat, update, setNight: (n) => { night = nightGoal = n; } }); return; }
   window.claude?.hot?.snapshot(() => ({ hero: [hero.x, hero.z], night: nightGoal, mode }));
   requestAnimationFrame((t) => { last = t; frame(t); $('load').remove(); });
 }
