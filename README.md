@@ -14,7 +14,7 @@ npm run build      # version optimisée dans dist/
 ### Village 3D vu du dessus
 
 `http://localhost:5173/village.html` : village médiéval et château, avec un chevalier à déplacer (toucher le sol, ou ZQSD / flèches).
-Code dans `src/village/` : `world.js` (plan, relief, chemins), `tex.js` (textures et matières), `kit.js` (pièces), `house.js` (maisons), `castle.js` (château), `nature.js` (arbres, cultures), `build.js` (assemblage), `ground.js` (sol, eau), `main.js` (jeu). Textures de `src/village/tex/` : [Poly Haven](https://polyhaven.com), licence CC0.
+Code dans `src/village/` : `world.js` (plan, relief, chemins), `tex.js` (textures et matières), `kit.js` (pièces), `house.js` (maisons), `castle.js` (château), `nature.js` (arbres, cultures), `people.js` et `looks.js` (personnages animés, garde-robe), `build.js` (assemblage), `ground.js` (sol, eau), `main.js` (jeu). Textures de `src/village/tex/` : [Poly Haven](https://polyhaven.com), licence CC0.
 
 ## Organisation
 

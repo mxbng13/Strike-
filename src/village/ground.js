@@ -1,28 +1,36 @@
 // Sol : un masque dessiné au démarrage mélange les textures (herbe, terre, pavés, roche, sable) ; eau animée.
 import * as THREE from 'three';
 import * as W from './world.js';
-import { NOISE } from './tex.js';
+import { NOISE, tNoise } from './tex.js';
 const { S, height: H } = W;
 
+/** Flou : trois passes de moyenne glissante, r en pixels (le filtre des canvas n'existe pas sur Safari). */
+export function blur(cv, r) {
+  const n = cv.width, h = cv.height, c = cv.getContext('2d'), im = c.getImageData(0, 0, n, h), d = im.data, line = new Float32Array(Math.max(n, h) * 4), w = 2 * r + 1;
+  const pass = (start, step, len) => { for (let i = 0; i < len; i++) for (let q = 0; q < 4; q++) line[i * 4 + q] = d[start + i * step + q]; for (let q = 0; q < 4; q++) { let sum = 0; for (let i = -r; i <= r; i++) sum += line[Math.min(len - 1, Math.max(0, i)) * 4 + q]; for (let i = 0; i < len; i++) { d[start + i * step + q] = sum / w; sum += line[Math.min(len - 1, i + r + 1) * 4 + q] - line[Math.max(0, i - r) * 4 + q]; } } };
+  for (let k = 0; k < 2; k++) { for (let j = 0; j < h; j++) pass(j * n * 4, 4, n); for (let i = 0; i < n; i++) pass(i * 4, n * 4, h); }
+  c.putImageData(im, 0, 0); return cv;
+}
+
 /** Masque : rouge = terre battue, vert = pavés, bleu = terre labourée. Et ombre douce au pied des obstacles. */
-function paintMasks(size = 1024) {
-  const make = (bg) => { const cv = document.createElement('canvas'); cv.width = cv.height = size; const c = cv.getContext('2d'), u = size / (2 * S); c.fillStyle = bg; c.fillRect(0, 0, size, size); c.setTransform(u, 0, 0, u, size / 2, size / 2); c.lineCap = c.lineJoin = 'round'; return [cv, c]; };
-  const [a, c] = make('#000'), dot = (x, z, r, f) => { c.fillStyle = f; c.beginPath(); c.arc(x, z, r, 0, 7); c.fill(); };
-  c.filter = 'blur(2px)';
+function paintMasks() {
+  const make = (bg, size) => { const cv = document.createElement('canvas'); cv.width = cv.height = size; const c = cv.getContext('2d', { willReadFrequently: true }), u = size / (2 * S); c.fillStyle = bg; c.fillRect(0, 0, size, size); c.setTransform(u, 0, 0, u, size / 2, size / 2); c.lineCap = c.lineJoin = 'round'; return [cv, c]; };
+  const [a, c] = make('#000', 1024), dot = (x, z, r, f) => { c.fillStyle = f; c.beginPath(); c.arc(x, z, r, 0, 7); c.fill(); };
   for (const f of W.FIELDS) { c.fillStyle = '#00f'; c.fillRect(f.x - f.w / 2, f.z - f.d / 2, f.w, f.d); }
   for (const h of W.HOUSES) dot(h.x, h.z, 4.6, '#600');
   for (const { w, p } of W.PATHS) { c.strokeStyle = '#f00'; c.lineWidth = w + .3; c.beginPath(); p.forEach(([x, z]) => c.lineTo(x, z)); c.stroke(); }
   c.strokeStyle = '#0f0'; c.lineWidth = 3.1; for (const p of [[[0, 5], [0, 32]], [[0, -5], [0, -21]], [[-13, 22], [13, 22]]]) { c.beginPath(); p.forEach(([x, z]) => c.lineTo(x, z)); c.stroke(); }
   dot(W.SQUARE.x, W.SQUARE.z, 9.6, '#0f0'); const k = W.CASTLE; c.fillStyle = '#0f0'; c.fillRect(-13.6, k.z - 13.6, 27.2, 27.2);
-  const [b, o] = make('#fff'); o.fillStyle = 'rgba(0,0,0,.62)';
-  for (const [grow, bl] of [[.5, 9], [0, 4]]) { o.filter = `blur(${bl}px)`; for (const q of W.obstacles) { o.save(); o.translate(q[0], q[1]); if (q.length === 3) { o.beginPath(); o.arc(0, 0, q[2] + grow + (q[2] < .5 ? .3 : 0), 0, 7); o.fill(); } else { o.rotate(-Math.atan2(q[5], q[4])); if (Math.min(q[2], q[3]) > .2) o.fillRect(-q[2] - grow, -q[3] - grow, 2 * (q[2] + grow), 2 * (q[3] + grow)); } o.restore(); } }
+  blur(a, 2);
+  const spots = (grow, dark) => { const [b, o] = make('#fff', 512); o.fillStyle = `rgba(0,0,0,${dark})`; for (const q of W.obstacles) { o.save(); o.translate(q[0], q[1]); if (q.length === 3) { o.beginPath(); o.arc(0, 0, q[2] + grow + (q[2] < .5 ? .35 : 0), 0, 7); o.fill(); } else if (Math.min(q[2], q[3]) > .2) { o.rotate(-Math.atan2(q[5], q[4])); o.fillRect(-q[2] - grow, -q[3] - grow, 2 * (q[2] + grow), 2 * (q[3] + grow)); } o.restore(); } return [b, o]; };
+  const [b, o] = spots(.5, .6), [b2] = spots(0, .55); blur(b, 4); blur(b2, 2); o.setTransform(1, 0, 0, 1, 0, 0); o.globalCompositeOperation = 'multiply'; o.drawImage(b2, 0, 0);
   return [a, b].map((cv) => { const t = new THREE.CanvasTexture(cv); t.anisotropy = 4; return t; });
 }
 
 function groundMaterial(T) {
   const [mask, shade] = paintMasks(), m = new THREE.MeshStandardMaterial({ roughness: 1, map: T.grass.map });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { tMask: { value: mask }, tShade: { value: shade }, tDirt: { value: T.dirt.map }, tCob: { value: T.cobble.map }, tRock: { value: T.rock.map }, nGrass: { value: T.grass.nor }, nDirt: { value: T.dirt.nor }, nCob: { value: T.cobble.nor }, nRock: { value: T.rock.nor } });
+    Object.assign(s.uniforms, { tNoise, tMask: { value: mask }, tShade: { value: shade }, tDirt: { value: T.dirt.map }, tCob: { value: T.cobble.map }, tRock: { value: T.rock.map }, nGrass: { value: T.grass.nor }, nDirt: { value: T.dirt.nor }, nCob: { value: T.cobble.nor }, nRock: { value: T.rock.nor } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vN;').replace('#include <project_vertex>', '#include <project_vertex>\nvW = (modelMatrix*vec4(transformed,1.)).xyz; vN = normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vW, vN; uniform sampler2D tMask, tShade, tDirt, tCob, tRock, nGrass, nDirt, nCob, nRock; vec3 gN; ${NOISE}
@@ -53,7 +61,7 @@ function groundMaterial(T) {
 
 /** Terrain jouable + plaine autour, avec la même matière. À appeler après buildWorld (ombres au pied des murs). */
 export function makeTerrain(T) {
-  const mat = groundMaterial(T), n = 240, g = new THREE.PlaneGeometry(2 * S, 2 * S, n, n).rotateX(-Math.PI / 2), p = g.attributes.position;
+  const mat = groundMaterial(T), n = 170, g = new THREE.PlaneGeometry(2 * S, 2 * S, n, n).rotateX(-Math.PI / 2), p = g.attributes.position;
   for (let i = 0; i < p.count; i++) p.setY(i, H(p.getX(i), p.getZ(i)));
   g.computeVertexNormals(); const inner = new THREE.Mesh(g, mat); inner.receiveShadow = true;
   const o = new THREE.PlaneGeometry(624, 400, 104, 300).rotateX(-Math.PI / 2), q = o.attributes.position, keep = [], ix = o.index;
@@ -65,7 +73,7 @@ export function makeTerrain(T) {
 
 export function makeWater() {
   const mat = new THREE.ShaderMaterial({
-    transparent: true, uniforms: { time: { value: 0 }, light: { value: 1 } },
+    transparent: true, uniforms: { tNoise, time: { value: 0 }, light: { value: 1 } },
     vertexShader: 'varying vec3 w; void main(){ vec4 p = modelMatrix*vec4(position,1.); w = p.xyz; gl_Position = projectionMatrix*viewMatrix*p; }',
     fragmentShader: `varying vec3 w; uniform float time, light; ${NOISE}
       void main(){

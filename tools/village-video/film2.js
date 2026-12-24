@@ -28,8 +28,7 @@ window.FILM = async (g) => {
   const crown = c.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .3, emissive: '#7a4a00', emissiveIntensity: .7 })); scene.add(crown);
 
   // ---- le roi Tatox ----
-  const KS = 1.75, king = g.person({ body: '#a81f3a', legs: '#4a2740', hair: '#6b3f1f', scale: KS });
-  { const q = new Kit(); q.box('#7d1730', .72, 1.05, .07, 0, .28, -.3); q.box('#fbf7ec', .78, .16, .5, 0, 1.0, -.06); q.box('#fbf7ec', .12, .62, .06, 0, .42, .34); for (const [x, y, r] of [[0, 1.2, .13], [.11, 1.24, .1], [-.11, 1.24, .1], [0, 1.1, .09]]) q.ball('#6b3f1f', r, x, y, .2, 1, 0); q.box(GOLD, .52, .11, .46, 0, .67, 0); king.add(q.mesh(paint)); }
+  const KS = 1.5, king = g.person({ role: 'roi', body: '#8c2036', hair: '#6b3f1f', scale: KS }), headAt = new THREE.Vector3();
 
   // photo de profil (avatar.jpg, hors du dépôt), affichée à côté du prénom
   const photo = await new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = './avatar.jpg'; });
@@ -67,7 +66,7 @@ window.FILM = async (g) => {
   let frame = 0, set = false;
   function sim() {
     const t = frame / FPS; TT = t;
-    if (!set) { set = true; folk.slice(0, 10).forEach((f, i) => { const s = i % 2 ? 1 : -1, r = i >> 1; Object.assign(f, { x: s * (2.2 + (r % 2) * 1.5), z: -26.6 + r * .85, path: [], wait: 1e9 }); f.dir = Math.atan2(-f.x, TH.z - f.z); f.g.rotation.y = f.dir; }); Object.assign(hero, { x: -3.7, z: -28.6, path: [], dir: .5 }); hero.g.rotation.y = .5; }
+    if (!set) { set = true; folk.slice(0, 10).forEach((f, i) => { const s = i % 2 ? 1 : -1, r = i >> 1; Object.assign(f, { x: s * (2.2 + (r % 2) * 1.5), z: -26.6 + r * .85, path: [], wait: 1e9 }); f.dir = Math.atan2(-f.x, TH.z - f.z); f.face = f.dir; }); Object.assign(hero, { x: -3.7, z: -28.6, path: [], dir: .5, face: .5 }); }
     g.setNight(t < tWar ? 0 : t < tArm ? .12 : t < tDem ? .14 : lerp(.14, .5, prog(t, tDem, tAbo + 1)));
     g.update(1 / FPS); frame++;
     folk.slice(0, 10).forEach((f, i) => { const A = f.g.L; if (t > tCrown && t < tWar) { const j = Math.abs(Math.sin(t * 6.5 + i * 1.7)); f.g.position.y += j * .7; A[2].rotation.x = A[3].rotation.x = -2.8 + j * .4; } else A[2].rotation.x = A[3].rotation.x = 0; });
@@ -126,9 +125,10 @@ window.FILM = async (g) => {
     const p = v(s[1], s[2]), l = v(s[3], s[4]); if (i === 6 && t < tDecl + .5) { p[1] += Math.sin(t * 70) * .12; } camera.position.set(...p); camera.fov = lerp(s[5], s[6], e); camera.updateProjectionMatrix(); camera.lookAt(...l);
     sky.set(t < tWar ? '#a8dcf6' : t < tArm ? '#d9705c' : t < tDem ? '#f3b27a' : '#d9694a'); if (t > tDem) sky.lerp(cc.set('#5a3a6a'), prog(t, tDem, TM.end) * .6); scene.background = sky; scene.fog = s[8] ? fog : null; fog.color.copy(sky);
     // roi : assis, salue, puis se lève quand la guerre est déclarée
-    const up = io(prog(t, tWar + .3, tWar + .8)), A = king.L; king.position.set(0, TH.y + lerp(.72, .62, up), TH.z + lerp(-.3, 1.05, up)); king.rotation.y = lerp(0, .12, up); A[0].rotation.x = A[1].rotation.x = -1.45 * (1 - up);
-    const wave = t > tCheer && t < tWar; A[2].rotation.x = wave ? -2.7 + Math.sin(t * 9) * .3 : lerp(-.5, 0, up); A[3].rotation.x = lerp(-.5, -1.7, up);
-    const land = out(prog(t, tKing, tCrown + .1)); crown.position.set(king.position.x, king.position.y + 1.6 * KS + (1 - land) * 3.6, king.position.z); crown.rotation.y = king.rotation.y + (1 - land) * 7; crown.scale.setScalar(.98);
+    const up = io(prog(t, tWar + .3, tWar + .8)), B = king.bone; king.position.set(0, TH.y + lerp(.3, .62, up), TH.z + lerp(-.12, 1.05, up)); king.rotation.y = lerp(0, .12, up); g.animate(king, 0, 0, 0, t); g.sit(king, 1 - up);
+    if (t > tCheer && t < tWar) { B.armL.rotation.set(-2.5, 0, .35); B.foreL.rotation.set(-.35, 0, Math.sin(t * 9) * .35); } if (up) { B.armR.rotation.x = lerp(B.armR.rotation.x, -1.5, up); B.foreR.rotation.x = lerp(B.foreR.rotation.x, -.1, up); }
+    king.updateMatrixWorld(true); B.head.localToWorld(headAt.set(0, .235, -.008));
+    const land = out(prog(t, tKing, tCrown + .1)); crown.position.set(headAt.x, headAt.y + (1 - land) * 3.6, headAt.z); crown.rotation.y = king.rotation.y + (1 - land) * 7; crown.scale.setScalar(.47);
     // chevaliers : ils apparaissent un par un
     const n = io(prog(t, tArm + .35, tCent + .15)) * 100; order.forEach((id, j) => { const col = id % 10, row = Math.floor(id / 10), s0 = t < tArm ? 0 : t >= tCent ? 1 : cl((n - j) / 3), b = s0 <= 0 ? 0 : 1 + 2.2 * (s0 - 1) ** 3 + 1.2 * (s0 - 1) ** 2, cheer = t > L[4].s ? Math.abs(Math.sin(t * 7 + id)) * .45 : 0; o3.position.set((col - 4.5) * 1.75, cheer, 70 - row * 1.4); o3.rotation.set(0, 0, 0); o3.scale.setScalar(1.45 * b + 1e-4); o3.updateMatrix(); blue.setMatrixAt(id, o3.matrix); }); blue.instanceMatrix.needsUpdate = true;
     // ennemis : marche au pas depuis le sud

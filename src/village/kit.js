@@ -48,7 +48,7 @@ export class Kit {
     const g = geo(`c${k.toFixed(2)}_${n}`, () => { const i = new THREE.CylinderGeometry(k, 1, 1, n, 1), side = n * (k > 0 ? 6 : 6); let j = i.toNonIndexed(); if (N8) j.computeVertexNormals(); j.cone = Math.abs(1 - k) > .3 ? 1 - k : 0; j.cap = (q) => q >= side; return j; });
     this.put(g, c, x, y + h / 2, z, R, h, R, r.x, r.y, r.z, R);
   }
-  ball(c, r, x, y, z, sy = 1, d = 1) { const D = d ? 2 : 0; this.put(geo('i' + D, () => new THREE.IcosahedronGeometry(1, D)), c, x, y, z, r, r * sy, r, rnd(0, 3) * (sy === 1), rnd(0, 3), 0); }
+  ball(c, r, x, y, z, sy = 1, d = 1) { const D = !d ? 0 : r < .16 ? 1 : 2, g = geo('i' + D, () => { const i = new THREE.IcosahedronGeometry(1, D); if (d) i.setAttribute('normal', i.attributes.position.clone()); return i; }); this.put(g, c, x, y, z, r, r * sy, r, rnd(0, 3) * (sy === 1), rnd(0, 3), 0); }
   tri(c, w, h, d, x, y, z) { this.put(geo('t', triGeo), c, x, y, z, w, h, d); }
   /** Polygone plan convexe ; `out` indique vers où il est tourné. */
   face(c, pts, out) {
@@ -69,7 +69,8 @@ export class Kit {
   }
   /** Maillage des seules pièces peintes. */
   mesh(mat) { const m = new THREE.Mesh(this.geometry(), mat); m.castShadow = m.receiveShadow = true; return m; }
-  /** Un maillage par matière. */
-  meshes(mats) { const all = new THREE.Group(); for (const n in this.parts) { const m = new THREE.Mesh(this.geometry(n), mats[n]); m.castShadow = m.receiveShadow = true; all.add(m); } return all; }
+  /** Un maillage par matière ; avec `cell`, découpés en cases pour ne dessiner que ce qui est à l'écran. */
+  meshes(mats, cell) {
+    if (cell) { const all = new THREE.Group(), cells = new Map(); for (const n in this.parts) { const b = this.parts[n]; for (let i = 0; i < b.p.length; i += 9) { const key = Math.round((b.p[i] + b.p[i + 3] + b.p[i + 6]) / 3 / cell) + ',' + Math.round((b.p[i + 2] + b.p[i + 5] + b.p[i + 8]) / 3 / cell); let k = cells.get(key); if (!k) cells.set(key, k = new Kit()); const o = k.bucket(n), v = i / 3; for (let q = 0; q < 9; q++) { o.p.push(b.p[i + q]); o.n.push(b.n[i + q]); o.c.push(b.c[i + q]); } for (let q = 0; q < 6; q++) o.u.push(b.u[v * 2 + q]); for (let q = 0; q < 3; q++) o.b.push(b.b[v + q]); } } for (const k of cells.values()) all.add(k.meshes(mats)); return all; } const all = new THREE.Group(); for (const n in this.parts) { const m = new THREE.Mesh(this.geometry(n), mats[n]); m.castShadow = m.receiveShadow = true; all.add(m); } return all; }
 }
 export const WOOD = 'beam', IRON = '#2f3338', GLASS = '#26313c', FIRE = '#ff7a2a', GOLD = '#d9a93a';

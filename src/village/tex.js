@@ -17,9 +17,15 @@ export async function loadTextures() {
 }
 
 export const NOISE = `
-  float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
-  float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
-  float fbm(vec2 p){ return .5*vn(p)+.3*vn(p*2.1+7.)+.2*vn(p*4.3+3.); }`;
+  uniform sampler2D tNoise;
+  float vn(vec2 p){ return texture2D(tNoise, p/32.).g; }
+  float fbm(vec2 p){ return texture2D(tNoise, p/16.).r; }`;
+/** Bruit doux répétable, calculé une fois : r = trois octaves (16 mailles), g = une octave (32 mailles). */
+export const tNoise = { value: (() => {
+  const n = 256, d = new Uint8Array(n * n * 4), h = (x, y, s) => { const v = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
+  const vn = (u, v, m, s) => { u *= m; v *= m; const i = Math.floor(u), j = Math.floor(v), f = (t) => t * t * (3 - 2 * t), a = f(u - i), b = f(v - j), q = (x, y) => h(x % m, y % m, s); return (q(i, j) * (1 - a) + q(i + 1, j) * a) * (1 - b) + (q(i, j + 1) * (1 - a) + q(i + 1, j + 1) * a) * b; };
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const u = i / n, v = j / n, k = (j * n + i) * 4; d[k] = 255 * (.5 * vn(u, v, 16, 1) + .3 * vn(u, v, 32, 2) + .2 * vn(u, v, 64, 3)); d[k + 1] = 255 * vn(u, v, 32, 4); d[k + 3] = 255; }
+  const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; })() };
 
 export function makeMaterials(T) {
   const mats = {
@@ -32,6 +38,7 @@ export function makeMaterials(T) {
     m.normalScale.setScalar(depth[n]);
     // usure : grandes taches, coulures verticales, pied des murs sali
     m.onBeforeCompile = (s) => {
+      s.uniforms.tNoise = tNoise;
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float base; varying float vBase; varying vec3 vW;')
         .replace('#include <project_vertex>', '#include <project_vertex>\nvBase = base; vW = (modelMatrix*vec4(transformed,1.)).xyz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBase; varying vec3 vW;' + NOISE)

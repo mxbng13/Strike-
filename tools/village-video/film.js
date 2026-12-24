@@ -59,7 +59,7 @@ window.FILM = async (g) => {
 
   // ---- foule de la cour ----
   let gathered = false;
-  const gather = () => { gathered = true; folk.forEach((f, i) => { const s = i % 2 ? 1 : -1, r = i >> 1; Object.assign(f, { x: s * (2.1 + (r % 2) * 1.5 + (r >> 2) * .4), z: -26.8 + r * .68, path: [], wait: 1e9 }); f.dir = Math.atan2(-f.x, TH.z - f.z); f.g.rotation.y = f.dir; f.g.scale.setScalar(1.35); }); Object.assign(hero, { x: -3.6, z: -28.6, path: [], dir: .5 }); hero.g.rotation.y = .5; };
+  const gather = () => { gathered = true; folk.forEach((f, i) => { const s = i % 2 ? 1 : -1, r = i >> 1; Object.assign(f, { x: s * (2.1 + (r % 2) * 1.5 + (r >> 2) * .4), z: -26.8 + r * .68, path: [], wait: 1e9 }); f.dir = Math.atan2(-f.x, TH.z - f.z); f.face = f.dir; }); Object.assign(hero, { x: -3.6, z: -28.6, path: [], dir: .5, face: .5 }); };
 
   let frame = 0;
   function sim() {                       // une image de simulation (sans dessin)
@@ -69,7 +69,7 @@ window.FILM = async (g) => {
     if (t >= tSad && !gathered) gather();
     g.setNight(t < tSad ? 0 : t < tLike ? lerp(.5, .62, prog(t, tSad, tLike)) : lerp(.62, .9, prog(t, tLike, tLike + 1)));
     g.update(1 / FPS); frame++;
-    if (gathered) folk.forEach((f, i) => { const [a, b, , d] = f.g.L; if (t > tLike) { const j = Math.abs(Math.sin(t * 6.5 + i * 1.7)); f.g.position.y += j * .75; f.g.L[2].rotation.x = f.g.L[3].rotation.x = -2.8 + j * .4; } else { f.g.L[2].rotation.x = f.g.L[3].rotation.x = 0; f.g.rotation.x = 0; f.g.children[0].rotation.y = t > tPas ? Math.sin(t * 5 + i) * .35 : 0; } });
+    if (gathered) folk.forEach((f, i) => { const [a, b, , d] = f.g.L; if (t > tLike) { const j = Math.abs(Math.sin(t * 6.5 + i * 1.7)); f.g.position.y += j * .75; f.g.L[2].rotation.x = f.g.L[3].rotation.x = -2.8 + j * .4; } else { f.g.L[2].rotation.x = f.g.L[3].rotation.x = 0; f.g.rotation.x = 0; f.g.bone.head.rotation.y = t > tPas ? Math.sin(t * 5 + i) * .35 : 0; } });
     return t;
   }
 

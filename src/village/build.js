@@ -118,22 +118,25 @@ export function buildWorld(scene, mats) {
   // au-delà de la carte jouable, la forêt continue
   for (let i = 0; i < 3400; i++) { const x = rnd(-170, 170), z = rnd(-150, 150); if (Math.max(Math.abs(x), Math.abs(z)) > 79 && H(x, z) > -.05 && Math.abs(z - 20) > 3.5 && Math.abs(x) > 3.5) far[pick([0, 0, 1, 1, 2])].push([x, z, rnd(.9, 1.5)]); }
   const o3 = new THREE.Object3D(), c3 = new THREE.Color();
-  const scatter = (parts, list, tint) => {        // parts : [géométrie, matière][], partagent la même pose
-    const ms = parts.map(([geo, mat, shadow = true]) => { const m = new THREE.InstancedMesh(geo, mat, list.length); m.castShadow = shadow; m.receiveShadow = true; m.userData.plant = true; return m; });
-    list.forEach(([x, z, s, y = H(x, z) - .05], i) => { o3.position.set(x, y, z); o3.rotation.set(0, rnd(0, 6.28), 0); o3.scale.set(s, s * rnd(.88, 1.12), s); o3.updateMatrix(); const c = tint ? tint(c3) : c3.set('#fff'); ms.forEach((m) => { m.setMatrixAt(i, o3.matrix); m.setColorAt(i, c); }); });
-    for (const m of ms) { m.computeBoundingSphere(); scene.add(m); } };
+  const small = [];                              // petits détails, masqués quand la caméra est loin
+  const scatter = (parts, list, tint, cell = 52, tiny) => {   // parts : [géométrie, matière, ombre][], partagent la même pose
+    const cells = new Map(); for (const p of list) { const key = Math.round(p[0] / cell) + ',' + Math.round(p[1] / cell); if (!cells.has(key)) cells.set(key, []); cells.get(key).push(p); }
+    for (const l of cells.values()) {
+      const ms = parts.map(([geo, mat, shadow = true]) => { const m = new THREE.InstancedMesh(geo, mat, l.length); m.castShadow = shadow; m.receiveShadow = true; m.userData.plant = true; if (tiny) small.push(m); return m; });
+      l.forEach(([x, z, s, y = H(x, z) - .05], i) => { o3.position.set(x, y, z); o3.rotation.set(0, rnd(0, 6.28), 0); o3.scale.set(s, s * rnd(.88, 1.12), s); o3.updateMatrix(); const c = tint ? tint(c3) : c3.set('#fff'); ms.forEach((m) => { m.setMatrixAt(i, o3.matrix); m.setColorAt(i, c); }); });
+      for (const m of ms) { m.computeBoundingSphere(); scene.add(m); } } };
   const green = (c) => { const v = rnd(.72, 1.12); return c.setRGB(v * rnd(.86, 1.22), v, v * rnd(.75, 1)); };
-  kinds.forEach((kk, i) => { for (const [l, f] of [[lists[i], false], [far[i], true]]) { const t = treeGeo(kk, f); scatter([[t.bark, mats.bark, !f], [t.leaves, mats[t.mat], !f]], l, green); } });
+  kinds.forEach((kk, i) => { for (const [l, f] of [[lists[i], false], [far[i], true]]) { const t = treeGeo(kk, f); scatter([[t.bark, mats.bark, !f], [t.leaves, mats[t.mat], !f]], l, green, f ? 110 : 52); } });
   const loose = (n, m, a, b) => { const l = []; for (let i = 0; i < n * 9 && l.length < n; i++) { const x = rnd(-64, 64), z = rnd(-64, 64); if (H(x, z) > -.1 && W.pathDist(x, z) > m && !W.near(x, z, .4) && Math.hypot(x, z - 22) > 10 && !(Math.abs(x) < 18 && z < -16) && !W.FIELDS.some((f) => Math.abs(x - f.x) < f.w / 2 + 1 && Math.abs(z - f.z) < f.d / 2 + 1)) l.push([x, z, rnd(a, b)]); } return l; };
-  scatter([[tuftGeo(.42, .3), mats.n_grass, false]], loose(2600, .15, .6, 1.3), green); scatter([[tuftGeo(.95, .36), mats.n_wheat]], wheatL); scatter([[bushGeo(), mats.n_leaf]], cropL, (c) => c.setRGB(1.1, 1.5, 1));
+  scatter([[tuftGeo(.42, .3), mats.n_grass, false]], loose(2600, .15, .6, 1.3), green, 40, true); scatter([[tuftGeo(.95, .36), mats.n_wheat]], wheatL); scatter([[bushGeo(), mats.n_leaf]], cropL, (c) => c.setRGB(1.1, 1.5, 1));
   scatter([[bushGeo(), mats.n_leaf]], loose(170, .5, .9, 1.9), green);
   const hedge = []; for (const h of W.HOUSES) for (const s of [1, -1]) if (rnd() < .7) for (let i = 0; i < 3; i++) { const a = s * (h.w / 2 + .75), b = -h.d / 2 + .5 + i * .75, c = Math.cos(h.ry), d = Math.sin(h.ry), x = h.x + a * c + b * d, z = h.z - a * d + b * c; if (W.pathDist(x, z) > .3) hedge.push([x, z, rnd(.7, 1.15)]); } scatter([[bushGeo(), mats.n_leaf]], hedge, green);
   const pot = [1, -1].map((s) => [s * 4.6, W.CASTLE.z + 1.2, 1.5, W.CASTLE.y + .5]); scatter([[bushGeo(), mats.n_leaf]], pot, (c) => c.setRGB(.7, .85, .6));
   const fl = new Kit(); fl.ball('#ffffff', .07, 0, .22, 0, .7); fl.ball('#ffffff', .06, .2, .17, .1, .7); fl.ball('#ffffff', .06, -.1, .19, .2, .7); fl.box('#6f9a3a', .02, .2, .02);
-  scatter([[fl.geometry(), mats.paint, false]], loose(260, .3, .8, 1.3), (c) => c.set(pick(['#d8506a', '#f0c840', '#ffffff', '#8a6ac0'])));
+  scatter([[fl.geometry(), mats.paint, false]], loose(260, .3, .8, 1.3), (c) => c.set(pick(['#d8506a', '#f0c840', '#ffffff', '#8a6ac0'])), 40, true);
   scatter([[rockGeo(), mats.rock]], loose(70, .8, .4, 1.5));
-  scene.add(k.meshes(mats)); const gm = g.mesh(mats.glow); gm.castShadow = false; scene.add(gm);
-  return { smoke, flags, lamps, spin, boats };
+  scene.add(k.meshes(mats, 40)); const gm = g.mesh(mats.glow); gm.castShadow = false; scene.add(gm);
+  return { small, smoke, flags, lamps, spin, boats };
 }
 const circ = (r, n = 28) => Array.from({ length: n }, (_, i) => [Math.cos(i / n * 6.283) * r, Math.sin(i / n * 6.283) * r]);
 function fence(k, x, z, w, d, gate) {
