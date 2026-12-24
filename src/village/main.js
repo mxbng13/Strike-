@@ -156,6 +156,7 @@ function start(saved, T) {
     const ch = Math.cos(cam.pitch) * cam.dist; camera.position.set(cam.x + Math.sin(cam.yaw) * ch, frame.ty + Math.sin(cam.pitch) * cam.dist, cam.z + Math.cos(cam.yaw) * ch); camera.lookAt(cam.x, frame.ty, cam.z);
     const near = cam.dist < 190 ? 1 : 0; if (near !== frame.near) { frame.near = near; for (const o of world.small) o.visible = !!near; }
     for (const a of folk) a.far = cam.dist > 260 && (frame.n = (frame.n || 0) + 1) % 3 > 0;
+    for (const b of birds) b.g.visible = cam.dist > 110;      // de près, un oiseau cacherait la vue
     castBlobs(); tune(raw);
     renderer.render(scene, camera); requestAnimationFrame(frame);
   }
