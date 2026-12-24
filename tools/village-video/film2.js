@@ -31,6 +31,11 @@ window.FILM = async (g) => {
   const KS = 1.75, king = g.person({ body: '#a81f3a', legs: '#4a2740', hair: '#6b3f1f', scale: KS });
   { const q = new Kit(); q.box('#7d1730', .72, 1.05, .07, 0, .28, -.3); q.box('#fbf7ec', .78, .16, .5, 0, 1.0, -.06); q.box('#fbf7ec', .12, .62, .06, 0, .42, .34); for (const [x, y, r] of [[0, 1.2, .13], [.11, 1.24, .1], [-.11, 1.24, .1], [0, 1.1, .09]]) q.ball('#6b3f1f', r, x, y, .2, 1, 0); q.box(GOLD, .52, .11, .46, 0, .67, 0); king.add(q.mesh(paint)); }
 
+  // la photo de profil (avatar.jpg, hors du dépôt) remplace la tête : médaillon rond tourné vers la caméra
+  const photo = await new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = './avatar.jpg'; }), face = new THREE.Group(); face.visible = !!photo; face.scale.setScalar(.83); scene.add(face);
+  if (photo) { const pt = new THREE.Texture(photo); pt.colorSpace = THREE.SRGBColorSpace; pt.anisotropy = 8; pt.needsUpdate = true;
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshBasicMaterial({ map: pt, toneMapped: false, fog: false })), rim = new THREE.Mesh(new THREE.CylinderGeometry(1.09, 1.09, .12, 48).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: GOLD, roughness: .4, emissive: '#7a4a00', emissiveIntensity: .6 })); disc.position.z = .07; rim.castShadow = true; face.add(rim, disc); }
+
   // ---- armées : un seul modèle par camp, instancié ----
   const soldier = (body, metal, shield, plume, enemy) => { const q = new Kit(); q.cyl(body, .24, .36, .66, 0, .46, 0, 8); for (const s of [1, -1]) { q.box('#3b3038', .16, .5, .18, s * .13, 0, 0); q.box(body, .15, .42, .17, s * .36, .66, .06, { x: -.5 }); }
     q.ball(enemy ? '#d9a57c' : '#e8b48c', .26, 0, 1.33, .1); for (const s of [1, -1]) q.box('#221c22', .06, .09, .04, s * .1, 1.33, .35); q.ball(metal, .31, 0, 1.47, -.05, .85); if (enemy) for (const s of [1, -1]) q.cyl('#efe4cf', .01, .08, .36, s * .3, 1.55, 0, 6, { z: -s * .5 }); else q.box(plume, .1, .28, .46, 0, 1.68, -.08);
@@ -47,10 +52,10 @@ window.FILM = async (g) => {
   const FZ = (t) => 118 - 4.2 * Math.max(0, Math.min(t, tDem + .6) - tFoe) * .9, frontE = (t) => Math.max(84, FZ(t));
   const shots = [  // [début, position A→B, regard A→B, champ A→B, courbe, brume]
     [0, [0, 150, 60], [0, 26, 6], [0, 0, -14], [0, 7, -30], 42, 40, io, 0],
-    [tKing, [0, 11.4, -21.8], [0, 9.8, -24], [0, 9.2, -30], [0, 8.9, -30], 62, 46, io, 1],
-    [tCheer, [4.6, 11.2, -21.9], [-3.6, 10.6, -22], [0, 8.7, -29.6], [0, 8.9, -29.6], 62, 56, io, 1],
+    [tKing, [0, 11.4, -21.8], [0, 9.8, -24], [0, 9.4, -30], [0, 9.6, -30], 66, 60, io, 1],
+    [tCheer, [4.6, 11.2, -21.9], [-3.6, 10.6, -22], [0, 9.4, -29.6], [0, 9.6, -29.6], 68, 64, io, 1],
     [tName, [-13, 9, 66], [0, 17, 60], [0, 5, 20], [0, 8, 0], 46, 50, io, 1],
-    [tWar, [2.4, 9.9, -23.6], [1.1, 9.5, -24.6], [0, 8.9, -28.4], [0, 9.2, -28.4], 54, 36, out, 1],
+    [tWar, [2.4, 9.9, -23.6], [1.1, 9.5, -24.6], [0, 9.3, -28.4], [0, 9.5, -28.4], 62, 50, out, 1],
     [tFoe, () => [4.5, 1.1, frontE(TT) - 7], null, () => [-1, 2.1, frontE(TT) + 3], null, 50, 44, io, 1],
     [tDecl, () => [-20, 9, frontE(TT) - 16], () => [-30, 25, frontE(TT) - 26], () => [0, 1, frontE(TT) + 6], () => [2, 0, frontE(TT) + 2], 50, 56, out, 1],
     [tArm, [-13, 7, 86], [6, 13, 88], [0, 1, 66], [0, .5, 64], 46, 46, io, 1],
@@ -110,7 +115,9 @@ window.FILM = async (g) => {
   }
   function cta(t) {
     const a = pop(t, tAbo + .1, .35); if (!a) return; const tp = L[4].e + .5, ok = t > tp, pr = 1 - .09 * Math.max(0, 1 - Math.abs(t - tp) * 9); x.save(); x.translate(WI / 2, 400); x.scale(a, a); mid(); fit('OBJECTIF : 100 ABONNÉS', 100, 940); stroke('OBJECTIF : 100 ABONNÉS', 0, -90, '#ffd52e'); font(78); stroke('avant demain', 0, 14, '#fff', 20); x.restore();
-    x.save(); x.translate(WI / 2, ok ? 1400 : 1130); x.scale(a * pr * (1 + .02 * Math.sin(t * 8)), a * pr * (1 + .02 * Math.sin(t * 8))); x.fillStyle = ok ? '#5b6170' : '#ff2d55'; rr(-370, -105, 740, 210, 105); x.fill(); mid(); x.fillStyle = '#fff'; font(104); x.fillText(ok ? 'Abonné' : 'S’abonner', ok ? 50 : 0, 8); if (ok) { x.strokeStyle = '#fff'; x.lineWidth = 18; x.lineCap = x.lineJoin = 'round'; x.beginPath(); x.moveTo(-250, 4); x.lineTo(-215, 40); x.lineTo(-150, -36); x.stroke(); } x.restore();
+    // bouton « Suivre » façon TikTok
+    x.save(); x.translate(WI / 2, ok ? 1400 : 1130); const z = a * pr * (1 + .02 * Math.sin(t * 8)); x.scale(z, z); x.fillStyle = ok ? '#f1f1f2' : '#fe2c55'; rr(-360, -92, 720, 184, 26); x.fill(); mid(); const f = ok ? '#161823' : '#fff'; x.fillStyle = f; font(100); x.fillText(ok ? 'Suivi' : 'Suivre', 52, 8);
+    x.strokeStyle = f; x.lineWidth = 16; x.lineCap = x.lineJoin = 'round'; x.beginPath(); if (ok) { x.moveTo(-172, 2); x.lineTo(-142, 32); x.lineTo(-88, -32); } else { x.moveTo(-190, 0); x.lineTo(-126, 0); x.moveTo(-158, -32); x.lineTo(-158, 32); } x.stroke(); x.restore();
   }
 
   // ---- image ----
@@ -122,7 +129,8 @@ window.FILM = async (g) => {
     // roi : assis, salue, puis se lève quand la guerre est déclarée
     const up = io(prog(t, tWar + .3, tWar + .8)), A = king.L; king.position.set(0, TH.y + lerp(.72, .62, up), TH.z + lerp(-.3, 1.05, up)); king.rotation.y = lerp(0, .12, up); A[0].rotation.x = A[1].rotation.x = -1.45 * (1 - up);
     const wave = t > tCheer && t < tWar; A[2].rotation.x = wave ? -2.7 + Math.sin(t * 9) * .3 : lerp(-.5, 0, up); A[3].rotation.x = lerp(-.5, -1.7, up);
-    const land = out(prog(t, tKing, tCrown + .1)); crown.position.set(king.position.x, king.position.y + 1.6 * KS + (1 - land) * 3.6, king.position.z); crown.rotation.y = king.rotation.y + (1 - land) * 7; crown.scale.setScalar(.98);
+    const land = out(prog(t, tKing, tCrown + .1)); crown.position.set(king.position.x, king.position.y + (photo ? 3.3 : 1.6 * KS) + (1 - land) * 3.6, king.position.z); crown.rotation.y = king.rotation.y + (1 - land) * 7; crown.scale.setScalar(photo ? 1.08 : .98);
+    if (photo) { const hy = king.position.y + 2.68, dx = camera.position.x - king.position.x, dz = camera.position.z - king.position.z, d = Math.hypot(dx, dz), ox = dx / d * .62, oz = dz / d * .62; face.position.set(king.position.x + ox, hy, king.position.z + oz); face.lookAt(camera.position); crown.position.x += ox; crown.position.z += oz; }
     // chevaliers : ils apparaissent un par un
     const n = io(prog(t, tArm + .35, tCent + .15)) * 100; order.forEach((id, j) => { const col = id % 10, row = Math.floor(id / 10), s0 = t < tArm ? 0 : t >= tCent ? 1 : cl((n - j) / 3), b = s0 <= 0 ? 0 : 1 + 2.2 * (s0 - 1) ** 3 + 1.2 * (s0 - 1) ** 2, cheer = t > L[4].s ? Math.abs(Math.sin(t * 7 + id)) * .45 : 0; o3.position.set((col - 4.5) * 1.75, cheer, 70 - row * 1.4); o3.rotation.set(0, 0, 0); o3.scale.setScalar(1.45 * b + 1e-4); o3.updateMatrix(); blue.setMatrixAt(id, o3.matrix); }); blue.instanceMatrix.needsUpdate = true;
     // ennemis : marche au pas depuis le sud
