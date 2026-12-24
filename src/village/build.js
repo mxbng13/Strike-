@@ -116,7 +116,7 @@ export function buildWorld(scene, mats) {
     trees.push([x, z]); const t = z < -4 ? (rnd() < .75 ? 0 : 1) : pick([0, 1, 1, 2]); lists[t].push([x, z, rnd(.8, 1.35)]); }
   for (const [x, z] of trees) circle(x, z, .35);
   // au-delà de la carte jouable, la forêt continue
-  for (let i = 0; i < 1500; i++) { const x = rnd(-190, 190), z = rnd(-150, 150); if (Math.max(Math.abs(x), Math.abs(z)) > 79 && H(x, z) > -.05 && Math.abs(z - 20) > 3.5 && Math.abs(x) > 3.5) far[pick([0, 0, 1, 1, 2])].push([x, z, rnd(.9, 1.5)]); }
+  for (let i = 0; i < 3400; i++) { const x = rnd(-170, 170), z = rnd(-150, 150); if (Math.max(Math.abs(x), Math.abs(z)) > 79 && H(x, z) > -.05 && Math.abs(z - 20) > 3.5 && Math.abs(x) > 3.5) far[pick([0, 0, 1, 1, 2])].push([x, z, rnd(.9, 1.5)]); }
   const o3 = new THREE.Object3D(), c3 = new THREE.Color();
   const scatter = (parts, list, tint) => {        // parts : [géométrie, matière][], partagent la même pose
     const ms = parts.map(([geo, mat, shadow = true]) => { const m = new THREE.InstancedMesh(geo, mat, list.length); m.castShadow = shadow; m.receiveShadow = true; m.userData.plant = true; return m; });
