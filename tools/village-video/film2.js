@@ -31,10 +31,8 @@ window.FILM = async (g) => {
   const KS = 1.75, king = g.person({ body: '#a81f3a', legs: '#4a2740', hair: '#6b3f1f', scale: KS });
   { const q = new Kit(); q.box('#7d1730', .72, 1.05, .07, 0, .28, -.3); q.box('#fbf7ec', .78, .16, .5, 0, 1.0, -.06); q.box('#fbf7ec', .12, .62, .06, 0, .42, .34); for (const [x, y, r] of [[0, 1.2, .13], [.11, 1.24, .1], [-.11, 1.24, .1], [0, 1.1, .09]]) q.ball('#6b3f1f', r, x, y, .2, 1, 0); q.box(GOLD, .52, .11, .46, 0, .67, 0); king.add(q.mesh(paint)); }
 
-  // la photo de profil (avatar.jpg, hors du dépôt) remplace la tête : médaillon rond tourné vers la caméra
-  const photo = await new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = './avatar.jpg'; }), face = new THREE.Group(); face.visible = !!photo; face.scale.setScalar(.83); scene.add(face);
-  if (photo) { const pt = new THREE.Texture(photo); pt.colorSpace = THREE.SRGBColorSpace; pt.anisotropy = 8; pt.needsUpdate = true;
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshBasicMaterial({ map: pt, toneMapped: false, fog: false })), rim = new THREE.Mesh(new THREE.CylinderGeometry(1.09, 1.09, .12, 48).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: GOLD, roughness: .4, emissive: '#7a4a00', emissiveIntensity: .6 })); disc.position.z = .07; rim.castShadow = true; face.add(rim, disc); }
+  // photo de profil (avatar.jpg, hors du dépôt), affichée à côté du prénom
+  const photo = await new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = './avatar.jpg'; });
 
   // ---- armées : un seul modèle par camp, instancié ----
   const soldier = (body, metal, shield, plume, enemy) => { const q = new Kit(); q.cyl(body, .24, .36, .66, 0, .46, 0, 8); for (const s of [1, -1]) { q.box('#3b3038', .16, .5, .18, s * .13, 0, 0); q.box(body, .15, .42, .17, s * .36, .66, .06, { x: -.5 }); }
@@ -52,10 +50,10 @@ window.FILM = async (g) => {
   const FZ = (t) => 118 - 4.2 * Math.max(0, Math.min(t, tDem + .6) - tFoe) * .9, frontE = (t) => Math.max(84, FZ(t));
   const shots = [  // [début, position A→B, regard A→B, champ A→B, courbe, brume]
     [0, [0, 150, 60], [0, 26, 6], [0, 0, -14], [0, 7, -30], 42, 40, io, 0],
-    [tKing, [0, 11.4, -21.8], [0, 9.8, -24], [0, 9.4, -30], [0, 9.6, -30], 66, 60, io, 1],
-    [tCheer, [4.6, 11.2, -21.9], [-3.6, 10.6, -22], [0, 9.4, -29.6], [0, 9.6, -29.6], 68, 64, io, 1],
+    [tKing, [0, 11.4, -21.8], [0, 9.8, -24], [0, 9.2, -30], [0, 9.3, -30], 62, 48, io, 1],
+    [tCheer, [4.6, 11.2, -21.9], [-3.6, 10.6, -22], [0, 8.9, -29.6], [0, 9.1, -29.6], 62, 56, io, 1],
     [tName, [-13, 9, 66], [0, 17, 60], [0, 5, 20], [0, 8, 0], 46, 50, io, 1],
-    [tWar, [2.4, 9.9, -23.6], [1.1, 9.5, -24.6], [0, 9.3, -28.4], [0, 9.5, -28.4], 62, 50, out, 1],
+    [tWar, [2.4, 9.9, -23.6], [1.1, 9.5, -24.6], [0, 8.9, -28.4], [0, 9.2, -28.4], 54, 36, out, 1],
     [tFoe, () => [4.5, 1.1, frontE(TT) - 7], null, () => [-1, 2.1, frontE(TT) + 3], null, 50, 44, io, 1],
     [tDecl, () => [-20, 9, frontE(TT) - 16], () => [-30, 25, frontE(TT) - 26], () => [0, 1, frontE(TT) + 6], () => [2, 0, frontE(TT) + 2], 50, 56, out, 1],
     [tArm, [-13, 7, 86], [6, 13, 88], [0, 1, 66], [0, .5, 64], 46, 46, io, 1],
@@ -92,7 +90,8 @@ window.FILM = async (g) => {
   }
   const crown2 = (X, Y, s) => { x.save(); x.translate(X, Y); x.scale(s, s); x.fillStyle = '#ffd52e'; x.beginPath(); x.moveTo(-1, .6); x.lineTo(-1.1, -.55); x.lineTo(-.5, .02); x.lineTo(0, -.85); x.lineTo(.5, .02); x.lineTo(1.1, -.55); x.lineTo(1, .6); x.closePath(); x.fill(); for (const [a, b] of [[-1.1, -.6], [0, -.92], [1.1, -.6]]) { x.beginPath(); x.arc(a, b, .15, 0, 7); x.fill(); } x.restore(); };
   function plate(t) {                    // « Tatox, roi du village »
-    const a = pop(t, tCrown + .25) * (1 - prog(t, tName - .15, tName)); if (a <= 0) return; x.save(); x.translate(WI / 2, 330); x.scale(a, a); x.fillStyle = INK + 'e6'; rr(-370, -120, 740, 250, 60); x.fill(); x.strokeStyle = '#ffd52e'; x.lineWidth = 8; x.stroke(); crown2(0, -150, 74); mid(); x.fillStyle = '#fff'; font(134); x.fillText(ROI, 0, -12); x.fillStyle = '#ffd52e'; font(50, 700); x.fillText('Roi du village', 0, 82); x.restore();
+    const a = pop(t, tCrown + .25) * (1 - prog(t, tName - .15, tName)); if (a <= 0) return; x.save(); x.translate(WI / 2, 330); x.scale(a, a); const w = photo ? 470 : 370, c0 = photo ? 130 : 0; x.fillStyle = INK + 'e6'; rr(-w, -135, 2 * w, 270, 60); x.fill(); x.strokeStyle = '#ffd52e'; x.lineWidth = 8; x.stroke(); mid(); x.fillStyle = '#fff'; font(142); x.fillText(ROI, c0, -18); x.fillStyle = '#ffd52e'; font(54, 700); x.fillText('Roi du village', c0, 80);
+    if (photo) { x.save(); x.beginPath(); x.arc(-300, 0, 140, 0, 7); x.clip(); x.drawImage(photo, -440, -140, 280, 280); x.restore(); x.beginPath(); x.arc(-300, 0, 140, 0, 7); x.lineWidth = 12; x.stroke(); } crown2(photo ? -300 : 0, photo ? -178 : -165, 74); x.restore();
   }
   const CF = Array.from({ length: 90 }, () => ({ x: R(0, WI), v: R(380, 760), s: R(14, 28), p: R(0, 6), d: R(0, .5), c: ['#ffd52e', '#ff4d6d', '#5cc8ff', '#fff', '#7be07b'][Math.floor(R(0, 5))] }));
   const confetti = (t, a, d) => { if (t < a || t > a + d) return; for (const f of CF) { const u = t - a - f.d; if (u < 0) continue; x.save(); x.translate(f.x + Math.sin(u * 3 + f.p) * 50, -40 + u * f.v); x.rotate(u * 4 + f.p); x.globalAlpha = cl((a + d - t) * 2.5); x.fillStyle = f.c; x.fillRect(-f.s / 2, -f.s / 4, f.s, f.s / 2 * (.4 + .6 * Math.abs(Math.sin(u * 7 + f.p)))); x.restore(); } };
@@ -129,8 +128,7 @@ window.FILM = async (g) => {
     // roi : assis, salue, puis se lève quand la guerre est déclarée
     const up = io(prog(t, tWar + .3, tWar + .8)), A = king.L; king.position.set(0, TH.y + lerp(.72, .62, up), TH.z + lerp(-.3, 1.05, up)); king.rotation.y = lerp(0, .12, up); A[0].rotation.x = A[1].rotation.x = -1.45 * (1 - up);
     const wave = t > tCheer && t < tWar; A[2].rotation.x = wave ? -2.7 + Math.sin(t * 9) * .3 : lerp(-.5, 0, up); A[3].rotation.x = lerp(-.5, -1.7, up);
-    const land = out(prog(t, tKing, tCrown + .1)); crown.position.set(king.position.x, king.position.y + (photo ? 3.3 : 1.6 * KS) + (1 - land) * 3.6, king.position.z); crown.rotation.y = king.rotation.y + (1 - land) * 7; crown.scale.setScalar(photo ? 1.08 : .98);
-    if (photo) { const hy = king.position.y + 2.68, dx = camera.position.x - king.position.x, dz = camera.position.z - king.position.z, d = Math.hypot(dx, dz), ox = dx / d * .62, oz = dz / d * .62; face.position.set(king.position.x + ox, hy, king.position.z + oz); face.lookAt(camera.position); crown.position.x += ox; crown.position.z += oz; }
+    const land = out(prog(t, tKing, tCrown + .1)); crown.position.set(king.position.x, king.position.y + 1.6 * KS + (1 - land) * 3.6, king.position.z); crown.rotation.y = king.rotation.y + (1 - land) * 7; crown.scale.setScalar(.98);
     // chevaliers : ils apparaissent un par un
     const n = io(prog(t, tArm + .35, tCent + .15)) * 100; order.forEach((id, j) => { const col = id % 10, row = Math.floor(id / 10), s0 = t < tArm ? 0 : t >= tCent ? 1 : cl((n - j) / 3), b = s0 <= 0 ? 0 : 1 + 2.2 * (s0 - 1) ** 3 + 1.2 * (s0 - 1) ** 2, cheer = t > L[4].s ? Math.abs(Math.sin(t * 7 + id)) * .45 : 0; o3.position.set((col - 4.5) * 1.75, cheer, 70 - row * 1.4); o3.rotation.set(0, 0, 0); o3.scale.setScalar(1.45 * b + 1e-4); o3.updateMatrix(); blue.setMatrixAt(id, o3.matrix); }); blue.instanceMatrix.needsUpdate = true;
     // ennemis : marche au pas depuis le sud
