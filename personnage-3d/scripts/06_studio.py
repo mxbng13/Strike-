@@ -27,7 +27,7 @@ for s,x in (('L',1),('R',-1)):
     aim('shoulder.'+s,(x*1.0,.12,-.02),.25); aim('upper_arm_fk.'+s,(x*.25,.04,-1)); aim('forearm_fk.'+s,(x*.10,-.27-.05*(x>0),-1)); aim('hand_fk.'+s,(x*.02,-.20,-1))
 def vrille(n,a):
     bpy.context.view_layer.update(); b=B[n]; h=b.head.copy(); b.matrix=Matrix.Translation(h)@Matrix.Rotation(math.radians(a),4,(b.tail-b.head).normalized())@Matrix.Translation(-h)@b.matrix; bpy.context.view_layer.update()
-for s,x in (('L',1),('R',-1)): vrille('forearm_fk.'+s,x*22); vrille('hand_fk.'+s,x*14)
+for s,x in (('L',1),('R',-1)): vrille('forearm_fk.'+s,-x*10); vrille('hand_fk.'+s,-x*6)
 def rot(n,x=0,y=0,z=0):
     b=B[n]; b.rotation_mode='XYZ'; b.rotation_euler=[math.radians(v) for v in (x,y,z)]
 rot('head',1.5,-1.5,1.2)

@@ -51,7 +51,7 @@ def hair(name,mel,red,rough,var=.12,tint=None):
     g=G(name); a=g('Attribute',attribute_name='alea',attribute_type='GEOMETRY').outputs['Fac']; hi=g('HairInfo') if hasattr(bpy.types,'ShaderNodeHairInfo') else None
     m=g.math('ADD',mel,g.math('MULTIPLY',g.math('SUBTRACT',a,.5),var)); 
     return g.end(g('BsdfHairPrincipled',{'Melanin':m,'Melanin Redness':red,'Roughness':rough,'Radial Roughness':.38,'Random Roughness':.15,'Coat':.0,'IOR':1.55,'Offset':math.radians(2.5)},model='CHIANG',parametrization='MELANIN'))
-hair('Cheveux',.985,.02,.34,.015); hair('Poils_Visage',.955,.12,.35,.04); hair('Cils',.95,.4,.3); hair('Duvet',.22,.45,.45)
+hair('Cheveux',.994,.0,.34,.006); hair('Poils_Visage',.955,.12,.35,.04); hair('Cils',.95,.4,.3); hair('Duvet',.22,.45,.45)
 # ---- VETEMENTS
 def cloth(name,base,normal,scale,strength,rough,sheen,nstr=1.,ao=None,uvs=(1,1),weave='WAVE'):
     g=G(name); uv=g('UVMap'); col=base(g); mp=g('Mapping',{0:uv.outputs[0],'Scale':(scale,scale*uvs[1],1)})
@@ -90,11 +90,31 @@ def erode(o,c,k):
 def hide(o,c,name):
     vg=o.vertex_groups.new(name=name); vg.add([int(i) for i in np.where(c)[0]],1.,'REPLACE'); m=o.modifiers.new(name,'MASK'); m.vertex_group=name; m.invert_vertex_group=True
 tee=O['Tshirt']; tc=[v.co.copy() for v in tee.data.vertices]; tn=[v.normal.copy() for v in tee.data.vertices]; cj=cover(tee,tc,tn,Jb,.06,.03); hide(tee,erode(tee,cj,3),'Cache_sous_veste')
-near=cj.copy()
-J=O['Veste'].data
-for i in range(len(tc)):
-    q,qn,fi,dd=Jb.find_nearest(tc[i]); h=(tc[i]-q).dot(qn)
-    if dd<.05 and h>-.018 and (near[i] or (tc[i]-q-qn*h).length<.004): tee.data.vertices[i].co=tc[i]-qn*(h+.018)
+# le t-shirt couvert passe 16 mm sous la couche la plus interne de la veste, avec raccord progressif
+nt_=len(tc); depth=np.zeros(nt_); E_=np.array([e.vertices[:] for e in tee.data.edges])
+for i,(q,n) in enumerate(zip(tc,tn)):
+    h=Jb.ray_cast(q-n*.045,n,.105)
+    if h[0] is not None: depth[i]=max(0.,.045-h[3]+.016)
+hit=depth>0; base=depth.copy()
+for _ in range(6):
+    s_=np.zeros(nt_); k_=np.zeros(nt_)
+    for u,v in ((0,1),(1,0)): np.add.at(s_,E_[:,u],depth[E_[:,v]]); np.add.at(k_,E_[:,u],1)
+    depth=np.maximum(base,.85*s_/np.maximum(k_,1))
+for i in range(nt_):
+    dl=tn[i]*float(min(depth[i],.05)); tee.data.vertices[i].co=tc[i]-dl
+    for k in (tee.data.shape_keys.key_blocks if tee.data.shape_keys else ()): k.data[i].co=k.data[i].co-dl
+# memes poids d'armature que la veste la ou elle le couvre : les deux couches bougent ensemble
+from mathutils.kdtree import KDTree
+jv=O['Veste'].data.vertices; kj=KDTree(len(jv)); [kj.insert(v.co,v.index) for v in jv]; kj.balance(); jg=O['Veste'].vertex_groups
+for i in np.where(hit)[0]:
+    j=kj.find(tc[i])[1]
+    for gi in [g_.group for g_ in tee.data.vertices[i].groups]:
+        nm=tee.vertex_groups[gi]
+        if nm.name.startswith('DEF-'): nm.remove([int(i)])
+    for g_ in jv[j].groups:
+        nm=jg[g_.group].name
+        if nm.startswith('DEF-') and g_.weight>0: (tee.vertex_groups.get(nm) or tee.vertex_groups.new(name=nm)).add([int(i)],g_.weight,'REPLACE')
+print('t-shirt sous veste',int(hit.sum()),'enfoncement max mm',round(depth.max()*1000,1))
 kb=body.data.shape_keys.key_blocks; m_=len(body.data.vertices); a=np.empty(m_*3); kb[0].data.foreach_get('co',a); b0=a.copy(); co=a.copy()
 for k in kb[1:]:
     if k.value: k.data.foreach_get('co',a); co+=k.value*(a-b0)
