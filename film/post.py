@@ -90,10 +90,31 @@ P = dict(
     A=dict(exp=.72, base=1 / 3000., hs=150., gnd=.12, sun=(5.2, 2.6, 1.15), amb=(.30, .23, .22), far=9000.),
     B=dict(exp=1.0, base=1 / 3500., hs=120., gnd=0., sun=(4.2, 2.1, 1.), amb=(.26, .22, .22), far=6000.),
     C=dict(exp=.50, base=1 / 5200., hs=170., gnd=.055, sun=(4.6, 2.2, .95), amb=(.26, .19, .19), far=7000.))
-def frame(src, dst, shot):
+P |= dict(
+    P=dict(exp=1.0, base=0., hs=100., gnd=0., sun=(0., 0., 0.), amb=(0., 0., 0.), far=1.),
+    D=dict(exp=.70, base=1 / 1500., hs=120., gnd=.07, sun=(5.2, 2.6, 1.15), amb=(.30, .23, .22), far=9000.),
+    E=dict(exp=1.0, base=1 / 3000., hs=120., gnd=0., sun=(5.2, 2.6, 1.15), amb=(.28, .22, .22), far=6000.),
+    F=dict(exp=.85, base=1 / 3500., hs=120., gnd=0., sun=(4.2, 2.1, 1.), amb=(.26, .22, .22), far=6000.),
+    G=dict(exp=.56, base=1 / 3600., hs=190., gnd=0., sun=(4.6, 2.2, .95), amb=(.26, .19, .19), far=7000.),
+    H=dict(exp=1.05, base=1 / 2600., hs=120., gnd=.0, sun=(.35, .16, .10), amb=(.022, .030, .045), far=7000.))
+def load(src):
     ch = {k: c for q in OpenEXR.File(src).parts for k, c in q.channels.items()}; img = [ch[k].pixels for k in ch if 'Combined' in k][0][..., :3].astype('f4')
-    Z = [ch[k].pixels for k in ch if 'Depth' in k or k.endswith('.Z')][0].astype('f4'); Z = Z[..., 0] if Z.ndim == 3 else Z
-    J = json.load(open(src[:-4] + '.json')); p = P[shot]; h, w = Z.shape; f = J['f']; k = w / 1920; t = f / 24
+    Z = [ch[k].pixels for k in ch if k.endswith('.Z')][0].astype('f4'); return np.minimum(np.nan_to_num(img, posinf=300), 300), (Z[..., 0] if Z.ndim == 3 else Z), json.load(open(src[:-4] + '.json'))
+def between(a, b):
+    """image médiane entre deux rendus voisins, par flot optique bidirectionnel"""
+    A, B = load(a), load(b); g = [(np.clip(tone(X[0] * .6), 0, 1)**(1 / 2.2) * 255).astype('u1') for X in (A, B)]; g = [cv2.cvtColor(x, cv2.COLOR_RGB2GRAY) for x in g]
+    D = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM); D.setFinestScale(1); ab, ba = D.calc(g[0], g[1], None), D.calc(g[1], g[0], None)
+    h, w = g[0].shape; xx, yy = np.meshgrid(np.arange(w, dtype='f4'), np.arange(h, dtype='f4'))
+    wp = lambda X, F, i=cv2.INTER_LINEAR: cv2.remap(X, xx - F[..., 0] * .5, yy - F[..., 1] * .5, i, borderMode=cv2.BORDER_REPLICATE)
+    ia, ib = wp(A[0], ab), wp(B[0], ba); za, zb = wp(A[1], ab, cv2.INTER_NEAREST), wp(B[1], ba, cv2.INTER_NEAREST)
+    ea = np.abs(wp(ab, ab) + wp(ba, ab)).sum(-1); eb = np.abs(wp(ba, ba) + wp(ab, ba)).sum(-1)     # cohérence aller-retour
+    wa = (np.exp(-.5 * ea) + 1e-3); wb = (np.exp(-.5 * eb) + 1e-3); q = (wa / (wa + wb)).astype('f4'); q = cv2.GaussianBlur(q, (0, 0), 1.5)
+    J = dict(A[2]); 
+    for k in ('lens', 'f', 'lit', 'core', 'open'): J[k] = (A[2][k] + B[2][k]) / 2
+    J['m'] = ((np.array(A[2]['m']) + np.array(B[2]['m'])) / 2).tolist(); return ia * q[..., None] + ib * (1 - q[..., None]), np.where(q > .5, za, zb), J
+def frame(src, dst, shot):
+    img, Z, J = between(*src) if isinstance(src, tuple) else load(src); p = P[shot]; h, w = Z.shape; f = J['f']; k = w / 1920; t = f / 24
+    if shot in 'EFH': Z = np.exp(cv2.GaussianBlur(cv2.medianBlur(np.log(np.clip(Z, .01, 9e4)).astype('f4'), 5), (0, 0), 4 * k))   # profondeur lissée (flou optique)
     M = np.array(J['m']); tx = 18 / J['lens']; ty = tx * h / w
     img = np.nan_to_num(img, posinf=300); img = np.minimum(img, 300)
     shock = 0.; rc = np.zeros(3); eng = 0.
@@ -106,7 +127,7 @@ def frame(src, dst, shot):
     def proj(d, pt=False):
         q = np.linalg.inv(M) @ np.array([*d, 1. if pt else 0.]); return None if q[2] >= 0 else ((q[0] / -q[2] / tx * .5 + .5) * w, (.5 - q[1] / -q[2] / ty * .5) * h)
     # rayons crépusculaires
-    if shot != 'B':
+    if shot not in 'BP':
         br = np.minimum(np.maximum(img - 2.2, 0), 14)
         s = proj(J['sun'])
         if s: img = img + rays(br, s, 7) * .045
@@ -118,7 +139,7 @@ def frame(src, dst, shot):
     st = np.minimum(np.maximum(c - 3.5, 0), 26); q = cv2.resize(st, (w // 4, h), interpolation=cv2.INTER_AREA)
     q = cv2.GaussianBlur(q, (0, 0), sigmaX=70 * k, sigmaY=1.3 * k) + .6 * cv2.GaussianBlur(q, (0, 0), sigmaX=18 * k, sigmaY=.9 * k)
     q = np.maximum(cv2.resize(q, (w, h)), 0); cool = np.maximum(q[..., 2:] - .75 * q[..., :1], 0); warm = q[..., :1]
-    img = img + cool * np.array([.05, .20, .42], 'f4') + warm * np.array([.045, .020, .010], 'f4')
+    img = img + cool * np.array([.05, .20, .42], 'f4') * dict(E=.5, F=.18, G=.16, H=.22).get(shot, 1.) + warm * np.array([.045, .020, .010], 'f4')
     if shot == 'C' and f > 92:                       # l'onde nous atteint : éblouissement
         a = ((f - 92) / 20)**2; img = img * (1 + 5 * a) + a * np.array([1.6, 3.4, 4.4], 'f4')
     # vignettage + aberration chromatique
@@ -130,7 +151,7 @@ def frame(src, dst, shot):
     # étalonnage : ombres sarcelle, hautes lumières ambre, contraste doux
     L = x @ np.array([.2126, .7152, .0722], 'f4'); L = L[..., None]
     x = x + (1 - L)**3 * np.array([-.012, .004, .016], 'f4') + L**2 * (1 - L) * np.array([.05, .012, -.045], 'f4')
-    if shot == 'C': x = np.clip((x - .035) / .965, 0, 1)**1.10   # noirs plus denses
+    if shot in 'CDEFGH': x = np.clip((x - .035) / .965, 0, 1)**1.10   # noirs plus denses
     x = L + (x - L) * 1.14; x = np.clip(x, 0, 1); x = x + .34 * (x * x * (3 - 2 * x) - x)
     # netteté fine + grain argentique
     x = x + .35 * (x - cv2.GaussianBlur(x, (0, 0), 1.0 * k))
@@ -143,8 +164,12 @@ def frame(src, dst, shot):
 if __name__ == '__main__':
     import time
     src, dst, shot = sys.argv[1:4]; os.makedirs(dst, exist_ok=True)
-    for s in sorted(glob.glob(f'{src}/{shot}_*.json')):
-        n = os.path.basename(s)[:-5]
-        if sys.argv[4:] and str(int(n[2:])) not in sys.argv[4:]: continue
-        if os.path.exists(f'{dst}/{n}.png'): continue
-        t = time.time(); frame(s[:-5] + '.exr', f'{dst}/{n}.png', shot); print(n, round(time.time() - t, 1), flush=True)
+    have = {int(os.path.basename(s)[2:-5]) for s in glob.glob(f'{src}/{shot}_*.json')}; fn = lambda i: f'{src}/{shot}_{i:04d}.exr'
+    todo = [int(a) for a in sys.argv[4:]] or range(1, max(have) + 1)
+    for i in todo:
+        o = f'{dst}/{shot}_{i:04d}.png'
+        if os.path.exists(o): continue
+        if i in have: s = fn(i)
+        elif {i - 1, i + 1} <= have: s = (fn(i - 1), fn(i + 1))
+        else: print('manque', shot, i); continue
+        t = time.time(); frame(s, o, shot); print(shot, i, round(time.time() - t, 1), flush=True)
