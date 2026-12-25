@@ -66,7 +66,7 @@ export function makeTerrain(T) {
   g.computeVertexNormals(); const inner = new THREE.Mesh(g, mat); inner.receiveShadow = true;
   const o = new THREE.PlaneGeometry(624, 400, 104, 300).rotateX(-Math.PI / 2), q = o.attributes.position, keep = [], ix = o.index;
   for (let i = 0; i < q.count; i++) q.setY(i, H(q.getX(i), q.getZ(i)));
-  for (let i = 0; i < ix.count; i += 3) { let x = 0, z = 0; for (let j = 0; j < 3; j++) { x += q.getX(ix.getX(i + j)) / 3; z += q.getZ(ix.getX(i + j)) / 3; } if (Math.max(Math.abs(x), Math.abs(z)) > S) keep.push(ix.getX(i), ix.getX(i + 1), ix.getX(i + 2)); }
+  for (let i = 0; i < ix.count; i += 3) { let x = 0, z = 0; for (let j = 0; j < 3; j++) { x += q.getX(ix.getX(i + j)) / 3; z += q.getZ(ix.getX(i + j)) / 3; } if (Math.max(Math.abs(x), Math.abs(z)) > S - 1.4) keep.push(ix.getX(i), ix.getX(i + 1), ix.getX(i + 2)); }
   o.setIndex(keep); o.computeVertexNormals(); const outer = new THREE.Mesh(o, mat); outer.receiveShadow = true;
   return [inner, outer];
 }

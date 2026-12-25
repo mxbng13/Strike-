@@ -22,6 +22,10 @@ for i, take in enumerate(P):
     for j in range(len(T)):
         if T[j] is None:
             a0 = T[j - 1][1] if j else 0; n = next((q for q in range(j, len(T)) if T[q]), None); a1 = T[n][0] if n else dur; n = n or len(T); st = (a1 - a0) / (n - j); T[j] = (a0, a0 + st)
+    h = SR // 50; e = np.sqrt(np.convolve(a ** 2, np.ones(h) / h, 'same'))   # un mot ne commence pas dans un silence : on attend que la voix reprenne
+    for j, (p, q) in enumerate(T):
+        i1, i2 = int(p * SR), int(q * SR); on = np.where(e[i1:i2] > .012)[0]
+        if len(on) and on[0] > .12 * SR: T[j] = (p + on[0] / SR, q)
     words += [{'w': re.sub('[«»!]', '', w), 's': round(s + x[0], 3), 'e': round(s + x[1], 3), 'l': i} for w, x in zip(ws, T)]; t += dur
 if EP.get('nom'):                         # le nom du village (nom.wav), dit à la fin du roulement de tambour
     a, sr = sf.read(D + '/nom.wav'); a, _ = propre(resample_poly(a, SR // 1000, sr // 1000)); s = lines[1]['e'] + .78; parts.append((s, a)); n = EP['nom'].split(); d = len(a) / SR
