@@ -25,10 +25,13 @@ def aim(name,d,k=1.):
     bpy.context.view_layer.update(); b=B[name]; cur=(b.tail-b.head).normalized(); q=cur.rotation_difference(Vector(d).normalized()); q=Quaternion().slerp(q,k); h=b.head.copy(); b.matrix=Matrix.Translation(h)@q.to_matrix().to_4x4()@Matrix.Translation(-h)@b.matrix; bpy.context.view_layer.update()
 for s,x in (('L',1),('R',-1)):
     aim('shoulder.'+s,(x*1.0,.12,-.02),.25); aim('upper_arm_fk.'+s,(x*.25,.04,-1)); aim('forearm_fk.'+s,(x*.10,-.27-.05*(x>0),-1)); aim('hand_fk.'+s,(x*.02,-.20,-1))
+def vrille(n,a):
+    bpy.context.view_layer.update(); b=B[n]; h=b.head.copy(); b.matrix=Matrix.Translation(h)@Matrix.Rotation(math.radians(a),4,(b.tail-b.head).normalized())@Matrix.Translation(-h)@b.matrix; bpy.context.view_layer.update()
+for s,x in (('L',1),('R',-1)): vrille('forearm_fk.'+s,x*22); vrille('hand_fk.'+s,x*14)
 def rot(n,x=0,y=0,z=0):
     b=B[n]; b.rotation_mode='XYZ'; b.rotation_euler=[math.radians(v) for v in (x,y,z)]
 rot('head',1.5,-1.5,1.2)
-for s,x in (('L',1),('R',-1)): b=B['foot_ik.'+s]; bpy.context.view_layer.update(); b.matrix=Matrix.Translation((-x*.062,-.03 if x>0 else .015,0))@b.matrix
+for s,x in (('L',1),('R',-1)): b=B['foot_ik.'+s]; bpy.context.view_layer.update(); b.matrix=Matrix.Translation((-x*.080,-.03 if x>0 else .015,0))@b.matrix
 for b in B:
     if b.name.startswith(('f_','thumb')) and '_master' in b.name: b.scale=(1,{'f_i':.93,'f_m':.90,'f_r':.87,'f_p':.86}.get(b.name[:3],.95),1)
 # studio
@@ -49,8 +52,8 @@ H=Vector((0,-.075,1.652)); b2=Vector((0,-.04,.90))
 def cam(n,ang,dist,lens,t,elev=0,rx=1600,ry=2000,fs=11.):
     d=bpy.data.cameras.new(n); o=bpy.data.objects.new(n,d); sc.collection.objects.link(o); a=math.radians(ang); t=Vector(t); o.location=t+Vector((math.sin(a)*dist,-math.cos(a)*dist,elev)); o.rotation_euler=(t-o.location).to_track_quat('-Z','Y').to_euler(); d.lens=lens; d.sensor_width=36; d.sensor_fit='HORIZONTAL'
     eye=Vector((.029,-.147,1.665)) if ang>=0 else Vector((-.029,-.147,1.665)); d.dof.use_dof=fs<20; d.dof.aperture_fstop=fs; d.dof.focus_distance=max(.2,(eye-o.location).dot((t-o.location).normalized())) if ang!=180 else dist-.08; o['res']=(rx,ry); return o
-T_=(0,-.05,1.632)
-cams=[cam('Cam_1_Portrait_Face',0,1.75,150,T_,.01),cam('Cam_2_Portrait_Trois_Quarts',-36,1.75,150,T_,.03),cam('Cam_3_Profil_Gauche',90,1.75,150,T_,0,fs=14),cam('Cam_4_Profil_Droit',-90,1.75,150,T_,0,fs=14),cam('Cam_5_Dos',180,1.75,150,T_,.02,fs=14),
+T_=(0,-.05,1.606)
+cams=[cam('Cam_1_Portrait_Face',0,1.75,165,T_,.01),cam('Cam_2_Portrait_Trois_Quarts',-36,1.75,165,T_,.03),cam('Cam_3_Profil_Gauche',90,1.75,165,T_,0,fs=14),cam('Cam_4_Profil_Droit',-90,1.75,165,T_,0,fs=14),cam('Cam_5_Dos',180,1.75,165,T_,.02,fs=14),
  cam('Cam_6_Corps_Face',0,6.2,150,b2,.12,1200,2000,22),cam('Cam_7_Corps_Profil',90,6.2,150,b2,.12,1200,2000,22),cam('Cam_8_Gros_Plan',-14,.95,150,(-.004,-.12,1.636),.0,2000,2000,13.)]
 sc.camera=cams[0]
 # organisation

@@ -51,7 +51,7 @@ def hair(name,mel,red,rough,var=.12,tint=None):
     g=G(name); a=g('Attribute',attribute_name='alea',attribute_type='GEOMETRY').outputs['Fac']; hi=g('HairInfo') if hasattr(bpy.types,'ShaderNodeHairInfo') else None
     m=g.math('ADD',mel,g.math('MULTIPLY',g.math('SUBTRACT',a,.5),var)); 
     return g.end(g('BsdfHairPrincipled',{'Melanin':m,'Melanin Redness':red,'Roughness':rough,'Radial Roughness':.38,'Random Roughness':.15,'Coat':.0,'IOR':1.55,'Offset':math.radians(2.5)},model='CHIANG',parametrization='MELANIN'))
-hair('Cheveux',.975,.16,.36,.02); hair('Poils_Visage',.955,.12,.35,.04); hair('Cils',.95,.4,.3); hair('Duvet',.22,.45,.45)
+hair('Cheveux',.985,.02,.34,.015); hair('Poils_Visage',.955,.12,.35,.04); hair('Cils',.95,.4,.3); hair('Duvet',.22,.45,.45)
 # ---- VETEMENTS
 def cloth(name,base,normal,scale,strength,rough,sheen,nstr=1.,ao=None,uvs=(1,1),weave='WAVE'):
     g=G(name); uv=g('UVMap'); col=base(g); mp=g('Mapping',{0:uv.outputs[0],'Scale':(scale,scale*uvs[1],1)})
@@ -89,12 +89,12 @@ def erode(o,c,k):
     return c
 def hide(o,c,name):
     vg=o.vertex_groups.new(name=name); vg.add([int(i) for i in np.where(c)[0]],1.,'REPLACE'); m=o.modifiers.new(name,'MASK'); m.vertex_group=name; m.invert_vertex_group=True
-tee=O['Tshirt']; tc=[v.co.copy() for v in tee.data.vertices]; tn=[v.normal.copy() for v in tee.data.vertices]; cj=cover(tee,tc,tn,Jb,.06,.03); hide(tee,erode(tee,cj,1),'Cache_sous_veste')
+tee=O['Tshirt']; tc=[v.co.copy() for v in tee.data.vertices]; tn=[v.normal.copy() for v in tee.data.vertices]; cj=cover(tee,tc,tn,Jb,.06,.03); hide(tee,erode(tee,cj,3),'Cache_sous_veste')
 near=cj.copy()
 J=O['Veste'].data
-for i in np.where(near)[0]:
+for i in range(len(tc)):
     q,qn,fi,dd=Jb.find_nearest(tc[i]); h=(tc[i]-q).dot(qn)
-    if dd<.05 and h>-.018: tee.data.vertices[i].co=tc[i]-qn*(h+.018)
+    if dd<.05 and h>-.018 and (near[i] or (tc[i]-q-qn*h).length<.004): tee.data.vertices[i].co=tc[i]-qn*(h+.018)
 kb=body.data.shape_keys.key_blocks; m_=len(body.data.vertices); a=np.empty(m_*3); kb[0].data.foreach_get('co',a); b0=a.copy(); co=a.copy()
 for k in kb[1:]:
     if k.value: k.data.foreach_get('co',a); co+=k.value*(a-b0)

@@ -40,27 +40,30 @@ def hairmask(p,soft=.004):
     yl=np.interp(z,[1.635,1.650,1.672,1.690,1.704,1.714,1.722,1.732,1.742],[-.074,-.078,-.080,-.084,-.092,-.099,-.108,-.128,-.16])
     f=sm(y-yl+wob,-soft,soft); ear=(np.hypot((y+.050)/.021,(z-1.645)/.031)<1)&(x>.055); low=np.interp(y,[-.08,-.066,-.030,-.018,.0,.05],[1.640,1.645,1.668,1.625,1.602,1.598])
     return f*sm(z-low+wob,-.003,.006)*(~ear)
-def hd_(p,nn): return hairmask(p)*(.55+.45*sm(p[:,2],1.62,1.70))
+EPI=np.array([-.010,.085,ztop-.036]); hd_=lambda p,nn: hairmask(p)*(.55+.45*sm(p[:,2],1.62,1.70)+.75*np.exp(-(np.linalg.norm(p-EPI,axis=1)/.04)**2))
 N=88000; K=12; R,NN,uv=sample(N,hd_)
 crown=np.array([.012,.012,ztop-.006]); top=sm(R[:,2],1.700,1.738); frontn=sm(-R[:,1],.03,.115)
 rad=R-crown; swirl=np.cross(NN,nrm(rad)); d0=nrm(nrm(rad)+.35*swirl*np.exp(-np.linalg.norm(rad,axis=1)/.03)[:,None])
 fwd=np.array([.38,-1,-.10]); down=np.stack([np.sign(R[:,0])*.0,np.full(N,.30)*sm(R[:,1],-.09,-.02)-.1,np.full(N,-1.)],1)
 T=d0*.35+top[:,None]*fwd*.9+(1-top)[:,None]*down
+# epi : les cheveux rayonnent en spirale autour du sommet arriere, sans raie ni zone nue
+_b=TV[TV[:,1]>.0]; ep=_b[np.argmin(np.hypot(_b[:,0]+.010,_b[:,2]-(ztop-.036)))]; re_=R-ep; de_=np.linalg.norm(re_,axis=1); ge_=np.exp(-(de_/.042)**2)
+T=nrm(T)*(1-ge_)[:,None]+(nrm(re_)*.75+np.cross(NN,nrm(re_))*.65)*ge_[:,None]
 flow=lambda p,f,s: np.stack([np.sin(p@np.array([f,f*.6,-f*.4])+s+1.7*np.sin(p@np.array([-f*.5,f*.8,f*.3]))),np.sin(p@np.array([-f*.7,f,f*.5])+2.1*s),np.sin(p@np.array([f*.4,-f*.8,f])+3.3*s)],1)
 T=nrm(T+.42*top[:,None]*flow(R,95,1.)+.16*flow(R,240,2.)+rng.normal(0,.10,(N,3)))
-L=(.0065+.014*sm(R[:,2],1.640,1.700))*(1-top)+top*(.040+.016*frontn)
+L=(.0065+.014*sm(R[:,2],1.640,1.700))*(1-top)+top*(.040+.016*frontn); L=np.maximum(L,.031*ge_)
 L*=np.clip(rng.normal(1,.17,N),.5,1.45)*(1+.15*np.sin(R@np.array([130,90,60]))); edge=np.clip(hairmask(R,.010),0,1); L*=.45+.55*edge
 Pt=np.zeros((N,K,3)); Pt[:,0]=R-NN*.0006; step=(L/(K-1))[:,None]; lift=.40+.70*top+.35*top*frontn; d=nrm(NN*lift[:,None]+T*.55); p=R.copy()
 for k in range(1,K):
     t=k/(K-1); p=p+d*step; p,nn=push(p,.0009+.004*top*t*(1-t)); Pt[:,k]=p
-    tn=nrm(T-(T*nn).sum(1)[:,None]*nn*.8); tn=tn+.14*flow(p,150,4.)*top[:,None]; d=nrm(d*.70+tn*.36+np.array([0,0,-1])*(.10+.10*t)*np.clip(L/.03,0,1.2)[:,None])
+    tn=nrm(T-(T*nn).sum(1)[:,None]*nn*.8); tn=tn+.14*flow(p,150,4.)*(top*(1-.8*ge_))[:,None]; d=nrm(d*.70+tn*.36+np.array([0,0,-1])*(.10+.10*t)*np.clip(L/.03,0,1.2)[:,None])
 # meches : trois niveaux
 s=np.linspace(0,1,K)
 for nc,am,pw in ((1500,.62,1.3),(6000,.45,1.1)):
     ci=rng.choice(N,nc,replace=False); _,j=cKDTree(R[ci]).query(R+rng.normal(0,.0012,R.shape)); G=Pt[ci[j]]; dl=G-Pt; ok=(np.abs(L-L[ci[j]])<.02)[:,None,None]*(L>.012)[:,None,None]; w=(am*s**pw)[None,:,None]*rng.uniform(.3,1.15,(N,1,1)); Pt+=dl*w*ok
 fr=rng.random(N)<.05; Pt[fr]+=(rng.normal(0,.0045,(fr.sum(),1,3))*(s**2)[None,:,None])*np.clip(L[fr]/.04,.1,1)[:,None,None]
 q=Pt[:,1:].reshape(-1,3); q,_=push(q,.0006); Pt[:,1:]=q.reshape(N,K-1,3)
-make('Cheveux',Pt,uv,rng.uniform(.000030,.000042,N),.000010,'Cheveux')
+make('Cheveux',Pt,uv,rng.uniform(.000038,.000052,N),.000014,'Cheveux')
 # ---------- sourcils
 def surf_front(x,z):
     m=V[:,1]<-.09; tr=cKDTree(V[m][:,[0,2]]); d,i=tr.query(np.stack([x,z],1),k=4); w=1/(d+1e-5); w/=w.sum(1,keepdims=True); return (V[m][i]*w[...,None]).sum(1),nrm((NV[m][i]*w[...,None]).sum(1))
