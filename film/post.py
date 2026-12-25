@@ -109,9 +109,15 @@ def between(a, b):
     ia, ib = wp(A[0], ab), wp(B[0], ba); za, zb = wp(A[1], ab, cv2.INTER_NEAREST), wp(B[1], ba, cv2.INTER_NEAREST)
     ea = np.abs(wp(ab, ab) + wp(ba, ab)).sum(-1); eb = np.abs(wp(ba, ba) + wp(ab, ba)).sum(-1)     # cohérence aller-retour
     wa = (np.exp(-.5 * ea) + 1e-3); wb = (np.exp(-.5 * eb) + 1e-3); q = (wa / (wa + wb)).astype('f4'); q = cv2.GaussianBlur(q, (0, 0), 1.5)
+    # zones fixes (crête devant le vortex) : si les images non déformées concordent mieux, on les moyenne
+    lum = lambda x: cv2.GaussianBlur(np.clip(tone(np.maximum(x, 0) * .6), 0, 1)**(1 / 2.2), (0, 0), 1.2)
+    ew, es = np.abs(lum(ia) - lum(ib)).sum(-1), np.abs(lum(A[0]) - lum(B[0])).sum(-1)
+    st = cv2.GaussianBlur(np.clip((ew - es) / .05 + .5 * (es < .02), 0, 1).astype('f4'), (0, 0), 1.2)[..., None]
+    im = (ia * q[..., None] + ib * (1 - q[..., None])) * (1 - st) + .5 * (A[0] + B[0]) * st
     J = dict(A[2]); 
     for k in ('lens', 'f', 'lit', 'core', 'open'): J[k] = (A[2][k] + B[2][k]) / 2
-    J['m'] = ((np.array(A[2]['m']) + np.array(B[2]['m'])) / 2).tolist(); return ia * q[..., None] + ib * (1 - q[..., None]), np.where(q > .5, za, zb), J
+    J['f'] = int(round(J['f']))
+    J['m'] = ((np.array(A[2]['m']) + np.array(B[2]['m'])) / 2).tolist(); return im, np.where(q > .5, za, zb), J
 def frame(src, dst, shot):
     img, Z, J = between(*src) if isinstance(src, tuple) else load(src); p = P[shot]; h, w = Z.shape; f = J['f']; k = w / 1920; t = f / 24
     if shot in 'EFH': Z = np.exp(cv2.GaussianBlur(cv2.medianBlur(np.log(np.clip(Z, .01, 9e4)).astype('f4'), 5), (0, 0), 4 * k))   # profondeur lissée (flou optique)
