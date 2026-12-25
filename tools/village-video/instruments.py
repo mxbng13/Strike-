@@ -51,10 +51,10 @@ def section(t0, t1, ch, full, mel=None, g=1):
         k += 1
 def salle(m):                             # réverbération
     ir = rng.normal(size=int(1.3 * SR)) * np.exp(-np.arange(int(1.3 * SR)) / SR * 5); wet = fftconvolve(m, filt(ir, 250, 5000))[:len(m)]; return m + wet / (np.abs(wet).max() + 1e-9) * np.abs(m).max() * .28
-def mixer(m, fx):
+def mixer(m, fx, gain=1):
     v, _ = sf.read(D + '/voix.wav'); v = np.pad(v, (0, max(0, N - len(v))))[:N]
     env = lfilter([1 - np.exp(-1 / (.12 * SR))], [1, -np.exp(-1 / (.12 * SR))], np.abs(v)); duck = 1 - .62 * np.clip(env / .03, 0, 1); duck = lfilter([.0006], [1, -.9994], duck, zi=[duck[0] * .9994])[0]
-    m = m[:N] / np.abs(m).max() * .5 * duck; mix = v * .95 + m * .62 + fx[:N] * .42 * (.45 + .55 * duck)
+    m = m[:N] / np.abs(m).max() * .5 * duck * gain; mix = v * .95 + m * .62 + fx[:N] * .42 * (.45 + .55 * duck)
     mix[-int(.35 * SR):] *= np.linspace(1, 0, int(.35 * SR)); mix = np.tanh(mix * 1.15) / 1.15
     print('voix/musique (dB) pendant la parole : %.1f' % (20 * np.log10(np.sqrt(np.mean(v[env > .03] ** 2)) / np.sqrt(np.mean((mix - v * .95)[env > .03] ** 2)))))
     sf.write(OUT, mix / max(1, np.abs(mix).max() / .95), SR)
