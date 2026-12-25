@@ -64,7 +64,7 @@ def march(Zd, M, tx, ty, N, H, sun, t, base, hs, gnd, shock, rc, eng, suncol, am
                         A = 1 - math.exp(-den * ds); f = Ts * A; Ts *= 1 - A
                         hz = max(0., min(1., (z + 14) / (1.6 * hh)))       # crête éclairée, base sombre
                         lp = (.25 + 1.2 * hz) * eng * .33
-                        sr += f * (suncol[0] * ph * .5 * (.15 + hz) + .05 + .13 * lp); sg += f * (suncol[1] * ph * .5 * (.15 + hz) + .05 + .50 * lp); sb += f * (suncol[2] * ph * .5 * (.15 + hz) + .06 + lp)
+                        sr += f * (suncol[0] * ph * .5 * (.15 + hz) + .06 + .34 * lp); sg += f * (suncol[1] * ph * .5 * (.15 + hz) + .045 + .50 * lp); sb += f * (suncol[2] * ph * .5 * (.15 + hz) + .04 + .62 * lp)
                     r = r * (.5 + .5 * Ts) + sr; gg = gg * (.5 + .5 * Ts) + sg; b = b * (.5 + .5 * Ts) + sb; T *= Ts
             ir = eng * .055; e = 1 - Tg; w0 = ph * 1.6
             out[v, u, 0] = r * Tg + e * (suncol[0] * w0 + amb[0] + .16 * ir); out[v, u, 1] = gg * Tg + e * (suncol[1] * w0 + amb[1] + .52 * ir)
@@ -89,7 +89,7 @@ def tone(x):   # courbe filmique (Hable-ACES) avec désaturation des hautes lumi
 P = dict(
     A=dict(exp=.72, base=1 / 3000., hs=150., gnd=.12, sun=(5.2, 2.6, 1.15), amb=(.30, .23, .22), far=9000.),
     B=dict(exp=1.0, base=1 / 3500., hs=120., gnd=0., sun=(4.2, 2.1, 1.), amb=(.26, .22, .22), far=6000.),
-    C=dict(exp=.50, base=1 / 5200., hs=170., gnd=.10, sun=(4.6, 2.2, .95), amb=(.26, .19, .19), far=7000.))
+    C=dict(exp=.50, base=1 / 5200., hs=170., gnd=.055, sun=(4.6, 2.2, .95), amb=(.26, .19, .19), far=7000.))
 def frame(src, dst, shot):
     ch = {k: c for q in OpenEXR.File(src).parts for k, c in q.channels.items()}; img = [ch[k].pixels for k in ch if 'Combined' in k][0][..., :3].astype('f4')
     Z = [ch[k].pixels for k in ch if 'Depth' in k or k.endswith('.Z')][0].astype('f4'); Z = Z[..., 0] if Z.ndim == 3 else Z
@@ -130,7 +130,8 @@ def frame(src, dst, shot):
     # étalonnage : ombres sarcelle, hautes lumières ambre, contraste doux
     L = x @ np.array([.2126, .7152, .0722], 'f4'); L = L[..., None]
     x = x + (1 - L)**3 * np.array([-.012, .004, .016], 'f4') + L**2 * (1 - L) * np.array([.05, .012, -.045], 'f4')
-    x = L + (x - L) * 1.10; x = np.clip(x, 0, 1); x = x + .34 * (x * x * (3 - 2 * x) - x)
+    if shot == 'C': x = np.clip((x - .035) / .965, 0, 1)**1.10   # noirs plus denses
+    x = L + (x - L) * 1.14; x = np.clip(x, 0, 1); x = x + .34 * (x * x * (3 - 2 * x) - x)
     # netteté fine + grain argentique
     x = x + .35 * (x - cv2.GaussianBlur(x, (0, 0), 1.0 * k))
     if w < 1920 and not os.environ.get('NATIVE'):    # agrandissement avant le grain, pour un grain natif
