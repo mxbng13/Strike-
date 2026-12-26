@@ -29,3 +29,8 @@ export function poseHorse(h, t, k = 0) {
 }
 /** À cheval : cuisses écartées, dos droit même quand la monture se cabre. */
 export function ride(p, k = 0) { const b = p.bone; for (const [L, s] of [['L', 1], ['R', -1]]) { b['leg' + L].rotation.set(-.85, 0, s * .62); b['shin' + L].rotation.set(.95, 0, -s * .3); b['foot' + L].rotation.set(-.15, 0, 0); } b.hips.rotation.set(0, 0, 0); b.spine.rotation.x = .1 + .38 * k; b.armL.rotation.set(-.65, 0, .1); b.foreL.rotation.set(-.55, 0, 0); b.capeA.rotation.x = .35 + .35 * k; b.capeB.rotation.x = .3 + .2 * k; }
+/** Galop : p avance d'un tour par foulée. */
+export function gallopHorse(h, p) {
+  const s = Math.sin(p), c = Math.cos(p); h.body.rotation.x = .1 * s; h.body.position.set(0, .1 + .1 * c, 0); h.neck.rotation.x = .22 - .16 * s; h.head.rotation.x = -.12 + .1 * s; h.tail.rotation.set(.75 + .15 * c, 0, .1 * s);
+  for (const l of h.legs) { const q = p + (l.f ? 0 : 2.4) + l.s * .35, S = Math.sin(q), C = Math.cos(q); l.up.rotation.x = l.f ? -.15 - .8 * S : .1 - .75 * S; l.low.rotation.x = (l.f ? 1.25 : 1.0) * Math.max(0, C) ** 1.3 + .08; l.foot.rotation.x = .6 * Math.max(0, C); }
+}
