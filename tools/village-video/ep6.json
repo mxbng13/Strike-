@@ -1,0 +1,17 @@
+{
+  "texte": [
+    "Bonne nouvelle ! Nous avons gagné douze abonnés depuis la dernière fois. Il n'en manque plus que quarante pour vaincre le village adverse !",
+    "Et Napoléon 2 vient de nommer le commandant de son armée !",
+    "C'est... JSP !",
+    "Encore un petit effort, et nous réussirons à battre ce maudit village adverse !",
+    "Like, partage, et abonne-toi !"
+  ],
+  "pauses": [
+    0.4,
+    0.8,
+    1.2,
+    2.3,
+    1.0
+  ],
+  "fin": 3.4
+}
