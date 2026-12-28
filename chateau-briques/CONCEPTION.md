@@ -41,18 +41,26 @@ Une rose des vents : quatre ailes de 88 × 56 tenons autour d'une tour-lanterne 
 5. Aucune texture : la couleur vient des pièces.
 6. Les comptages viennent des pièces posées, jamais d'une formule.
 
-## 5. Modules
+## 5. Fichiers
 
-| Fichier | Rôle |
-|---|---|
-| `js/parts.js` | catalogue : couleurs, formes, références, prix |
-| `js/builder.js` | grille d'occupation, pose, repères locaux |
-| `js/architecture.js` | étages, murs, baies, escaliers, toits |
-| `js/exterior.js` | flèches, rempart, îlot, cours, hameau |
-| `js/furniture.js` | mobilier réutilisable |
-| `js/rooms.js` | une recette par salle |
-| `js/light.js` | lumière propagée dans le volume |
-| `js/castle.js` | ordre des étapes de construction |
-| `js/viewer.js` | rendu, coupe, masquage |
-| `js/app.js` | navigation, visite, interface |
-| `test/verifier.mjs` | contrôle : chevauchements, appuis, accès |
+| Fichier | Rôle | État |
+|---|---|---|
+| `js/parts.js` | catalogue : couleurs, formes, références, prix | fait |
+| `js/builder.js` | grille d'occupation, pose, repères locaux | fait |
+| `js/furniture.js` | mobilier réutilisable | fait, à enrichir |
+| `js/hall.js` | module 1, la grande salle | fait |
+| `js/light.js` | lumière propagée dans le volume | fait |
+| `js/viewer.js`, `js/app.js` | rendu, coupe, masquage, visite, montage, inventaire | fait |
+| `js/architecture.js` | toits (utilisés) ; plan du château complet | plan non testé |
+| `test/verifier.mjs` | chevauchements, appuis, liaison au socle | fait |
+
+## 6. Modules à construire
+
+1. **Grande salle** : fait.
+2. Tour-lanterne et grand escalier. 3. Bibliothèque monumentale. 4. Vestibule et châtelet.
+5. Salles de cours. 6. Cuisines, cachots, passages secrets. 7. Dortoirs. 8. Tours d'angle.
+9. Port souterrain et crypte. 10. Rempart, cours, îlot, hameau.
+
+## 7. Utilisation
+
+Depuis ce dossier : `npx vite` puis ouvrir l'adresse affichée. Contrôle : `node test/verifier.mjs`.

@@ -159,7 +159,7 @@ export const ring = (cx, cz, r0, r1) => (x, z) => { const d = Math.hypot(x + .5 
 // Toit conique : anneaux rentrants, arêtes adoucies par des pentes
 export function coneRoof(b, cx, cz, r, y, steep, col, tip = C.or) {
   b.kind = K.ROOF; let yy = y; const at0 = (x, z, q) => Math.hypot(x + .5 - cx, z + .5 - cz) <= q;
-  b.layer('p', cx - r - 1, cz - r - 1, 2 * r + 2, 2 * r + 2, yy, (x, z) => at0(x, z, r + 1), C.ocre, { par: 0 }); b.layer('p', cx - r - 1, cz - r - 1, 2 * r + 2, 2 * r + 2, yy + 1, (x, z) => at0(x, z, r + 1), C.ocre, { par: 1 }); yy += 2;
+  b.layer('p', cx - r - 1, cz - r - 1, 2 * r + 2, 2 * r + 2, yy, (x, z) => at0(x, z, r + .2), C.ocre, { par: 0 }); b.layer('p', cx - r - 1, cz - r - 1, 2 * r + 2, 2 * r + 2, yy + 1, (x, z) => at0(x, z, r + .2), C.ocre, { par: 1 }); yy += 2;
   for (let q = r; q >= 1; q--) { for (let j = 0; j < steep; j++, yy += 3) b.layer('b', cx - q, cz - q, 2 * q, 2 * q, yy, ring(cx, cz, q - 2.6, q), col);
     if (q > 1) for (let z = cz - q; z < cz + q; z++) for (let x = cx - q; x < cx + q; x++) if (at0(x, z, q) && !at0(x, z, q - 1)) { const dx = x + .5 - cx, dz = z + .5 - cz, rot = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 1 : 3) : dz > 0 ? 0 : 2; b.place(SH.SLOPE, 'ch1x1', x, yy, z, 1, 2, 1, Array.isArray(col) ? col[0] : col, rot); } }
   b.place(SH.CYL, 'r2', cx - 1, yy, cz - 1, 2, 3, 2, tip); b.place(SH.CONE, 'c2', cx - 1, yy + 3, cz - 1, 2, 6, 2, tip);

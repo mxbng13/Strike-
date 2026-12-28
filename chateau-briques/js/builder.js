@@ -1,6 +1,7 @@
 // Moteur de pose : chaque pièce occupe des cellules (tenon × plaque × tenon) ; deux pièces ne peuvent pas se chevaucher.
 import { SH, REF, C, PAL } from './parts.js';
-export const W = 448, H = 440;
+// Grille réglable : le château complet utilise 448 × 440, un module seul une grille plus petite.
+export const [W, H] = globalThis.GRILLE ?? [448, 440];
 export const KIND = { EXT:0, INT:1, FLOOR:2, ROOF:3, FURN:4, FIG:5, GROUND:6, WATER:7 };
 const LEN = { b:[12,10,8,6,4,3,2,1], p:[16,12,10,8,6,4,3,2,1], t:[16,8,6,4,3,2,1] };
 const WID = { b:[2,1], p:[16,8,6,4,2,1], t:[8,6,2,1] };
@@ -9,8 +10,8 @@ export const hash = (x, y, z) => { let h = (x * 374761393 + y * 668265263 + z * 
 export class Builder {
   constructor() {
     this.occ = new Uint8Array(W * W * H);
-    this.n = 0; for (const k of ['sh','ref','x','y','z','w','h','d','rot','col','ctx']) this[k] = [];
-    this.lamps = []; this.miss = {}; this.level = 0; this.kind = 0; this.where = ''; this.figs = 0;
+    this.n = 0; for (const k of ['sh','ref','x','y','z','w','h','d','rot','col','ctx','tag']) this[k] = [];
+    this.lamps = []; this.miss = {}; this.level = 0; this.kind = 0; this.where = ''; this.tagv = 0;
   }
   set(level, kind) { this.level = level; this.kind = kind; return this; }
   idx(x, y, z) { return (y * W + z) * W + x; }
@@ -26,7 +27,7 @@ export class Builder {
   }
   push(sh, ref, x, y, z, w, h, d, col, rot) {
     this.sh.push(sh); this.ref.push(ref); this.x.push(x); this.y.push(y); this.z.push(z); this.w.push(w); this.h.push(h); this.d.push(d);
-    this.rot.push(rot); this.col.push(col); this.ctx.push((this.level + 2) * 8 + this.kind); this.n++;
+    this.rot.push(rot); this.col.push(col); this.ctx.push((this.level + 2) * 8 + this.kind); this.tag.push(this.tagv); this.n++;
   }
   // Pose stricte : renvoie false (et le note) si la place est prise.
   place(sh, key, x, y, z, w, h, d, col, rot = 0, solid = 1) {
@@ -80,7 +81,7 @@ export class Frame {
   put(sh, key, a, c, y, da, dc, h, col, dir = 0, solid = 1) { const [x, z, w, d] = this.rect(a, c, da, dc); return this.bd.place(sh, key, x, this.y + y, z, w, h, d, col, this.rot(dir), solid); }
   fill(t, a, c, y, da, dc, col, strict = 1) { const [x, z, w, d] = this.rect(a, c, da, dc), h = t === 'b' ? 3 : 1;
     if (strict && !this.bd.free(x, this.y + y, z, w, h, d)) { if (this.bd.where) this.bd.miss[this.bd.where] = (this.bd.miss[this.bd.where] || 0) + 1; return; }
-    this.bd.layer(t, x, z, w, d, this.y + y, null, col, { L: 16 }); }
+    this.bd.layer(t, x, z, w, d, this.y + y, null, col, { L: 1024 }); }
   b(a, c, y, da, dc, n, col) { for (let i = 0; i < n; i++) this.fill('b', a, c, y + i * 3, da, dc, col); }
   p(a, c, y, da, dc, col) { this.fill('p', a, c, y, da, dc, col); }
   t(a, c, y, da, dc, col, strict = 0) { this.fill('t', a, c, y, da, dc, col, strict); }
