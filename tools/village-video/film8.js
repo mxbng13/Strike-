@@ -136,7 +136,7 @@ window.FILM = async (g) => {
   function charge(t, u) { const x = lerp(-7.5, 9.5, prog(t, 0, tClash)); army.forEach((a, i) => { if (i > 78) return; const r = i % 6; run(a, x + 5.5 - Math.floor(i / 6) * 1.2 + .4 * Math.sin(i * 7), 72 - r * 1.5, Math.PI / 2, t, { up: i % 3 }); wind(a, t * 1.6, 1); }); rush(napo, t, x + 3.4, 73.6, Math.PI / 2, 1); rush(jsp, t, x - .6, 74.6, Math.PI / 2);
     dragon.visible = true; dragon.position.set(lerp(-14, 8, u), 15 + Math.sin(t * 3), 38); dragon.rotation.set(0, 1.35, .15 * Math.sin(t * 3)); dragon.pose(t, { flap: beat(t, 6), jaw: .8, fire: 1, look: [-.2, -.5] }); breath(t, .1, tClash + 1, 17); dust(x - 6, 74, 5, .35, 1, 10); }
   // 2. le choc des deux armées
-  function clash(t) { const w = prog(t, tClash, tImp), z0 = lerp(78.5, 69.3, w), z1 = lerp(58.5, 67.7, w), T = t > tImp ? tImp + (t - tImp) * .55 : t;
+  function clash(t) { const w = prog(t, tClash, tImp), z0 = lerp(72.6, 69.3, w), z1 = lerp(64.4, 67.7, w), T = t > tImp ? tImp + (t - tImp) * .55 : t;
     for (let i = 0; i < 56; i++) for (const own of [1, 0]) { const c = i % 8, r = Math.floor(i / 8), a = own ? army[i] : red[i], x = (c - 3.5) * 1.75 + (r % 2) * .7, d = own ? Math.PI : 0, s = own ? 1 : -1; let z = (own ? z0 : z1) + s * r * 1.75;
         if (t < tImp || r > 1) { run(a, x + .2 * Math.sin(i * 5), z + s * (t < tImp ? 0 : -.5 * out(prog(t, tImp, tImp + .6))), d, T, { up: i % 2 }); if (a.look.torch) tip(a, .8); continue; }
         const q = T - tImp, th = !own && r === 0 && c % 3 !== 1 || own && r === 0 && c === 4; if (th) { const e = q * 1.5; at(a, x, z + s * e * 2.8, d); fall(a, cl(e * 1.5)); a.position.y += Math.max(0, 3.4 * e - 4.2 * e * e); a.rotation.x = -Math.min(1.5 + (c % 2) * 3, e * 5); continue; }
