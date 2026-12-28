@@ -38,11 +38,14 @@ export function makeMaterials(T) {
     m.normalScale.setScalar(depth[n]);
     // usure : grandes taches, coulures verticales, pied des murs sali
     m.onBeforeCompile = (s) => {
-      s.uniforms.tNoise = tNoise;
+      s.uniforms.tNoise = tNoise; if (n === 'plaster') { s.uniforms.tBrick = { value: T.rubble.map }; s.uniforms.nBrick = { value: T.rubble.nor }; }
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float base; varying float vBase; varying vec3 vW;')
         .replace('#include <project_vertex>', '#include <project_vertex>\nvBase = base; vW = (modelMatrix*vec4(transformed,1.)).xyz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBase; varying vec3 vW;' + NOISE)
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBase; varying vec3 vW; float eca;' + (n === 'plaster' ? 'uniform sampler2D tBrick, nBrick;' : '') + NOISE)
+        .replace('#include <normal_fragment_maps>', n === 'plaster' ? THREE.ShaderChunk.normal_fragment_maps.replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;', 'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0; { vec3 q = texture2D(nBrick, vMapUv*1.35).xyz*2.-1.; q.xy *= 2.; mapN = mix(mapN, q, eca); float e = eca*(1.-eca)*4.; mapN.xy += e*vec2(.5,-.9); }') : '#include <normal_fragment_maps>')
         .replace('#include <map_fragment>', `#include <map_fragment>
+          ${n === 'plaster' ? 'eca = smoothstep(.0,.035, vn(vW.xz*.55+vW.y*.8)*.6+vn(vW.zx*2.3+vW.y*2.9)*.28+fbm(vW.xz*3.+vW.y*4.)*.12 - .665 - .06*smoothstep(0.,2.5,vBase) + .05); diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(tBrick, vMapUv*1.35).rgb*.8, eca); diffuseColor.rgb *= 1.-.35*eca*(1.-eca)*4.; { float fi = smoothstep(.025,.0,abs(vn(vW.xz*1.7+vW.y*1.3+fbm(vW.yx*2.)*.9)-.5)); diffuseColor.rgb *= 1.-.28*fi*(1.-eca); }' : ''}
+          ${n === 'tile' || n === 'slate' || n === 'thatch' ? 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.10,.14,.045)*(.6+vn(vW.xz*9.)), .75*smoothstep(.6,.78,fbm(vW.xz*.55+vW.y*.4)+.12*vn(vW.xz*5.)));' : ''}
           { float a = fbm(vW.xz*.45+vW.y*.31), st = vn(vec2((vW.x+vW.z)*1.7, vW.y*.16));
             diffuseColor.rgb *= mix(.76,1.16,a)*mix(.86,1.05,st);
             float g = 1.-smoothstep(.0,1.5,vBase+(a-.5)*1.3); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*vec3(.55,.58,.44), g*.75); }`);

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import * as W from './world.js';
 import { NOISE, tNoise } from './tex.js';
+import { wet } from './people.js';
 const { S, height: H } = W;
 
 /** Flou : trois passes de moyenne glissante, r en pixels (le filtre des canvas n'existe pas sur Safari). */
@@ -30,10 +31,10 @@ function paintMasks() {
 function groundMaterial(T) {
   const [mask, shade] = paintMasks(), m = new THREE.MeshStandardMaterial({ roughness: 1, map: T.grass.map });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { tNoise, tMask: { value: mask }, tShade: { value: shade }, tDirt: { value: T.dirt.map }, tCob: { value: T.cobble.map }, tRock: { value: T.rock.map }, nGrass: { value: T.grass.nor }, nDirt: { value: T.dirt.nor }, nCob: { value: T.cobble.nor }, nRock: { value: T.rock.nor } });
+    Object.assign(s.uniforms, { tNoise, wet, tMask: { value: mask }, tShade: { value: shade }, tDirt: { value: T.dirt.map }, tCob: { value: T.cobble.map }, tRock: { value: T.rock.map }, nGrass: { value: T.grass.nor }, nDirt: { value: T.dirt.nor }, nCob: { value: T.cobble.nor }, nRock: { value: T.rock.nor } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW, vN;').replace('#include <project_vertex>', '#include <project_vertex>\nvW = (modelMatrix*vec4(transformed,1.)).xyz; vN = normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vW, vN; uniform sampler2D tMask, tShade, tDirt, tCob, tRock, nGrass, nDirt, nCob, nRock; vec3 gN; ${NOISE}
+      varying vec3 vW, vN; uniform sampler2D tMask, tShade, tDirt, tCob, tRock, nGrass, nDirt, nCob, nRock; vec3 gN; uniform float wet; float pud; ${NOISE}
       vec2 nx(sampler2D t, vec2 u){ return texture2D(t,u).xy*2.-1.; }`)
       .replace('#include <map_fragment>', `
         vec2 p = vec2(vW.x,-vW.z), mu = clamp(vec2(vW.x+${S}.,${S}.-vW.z)/${2 * S}., .002, .998); vec3 N0 = normalize(vN);
@@ -53,7 +54,11 @@ function groundMaterial(T) {
         c = mix(c, ro, wr); n = mix(n, (nx(nRock,vW.zy/6.)*bl.x+nx(nRock,p/6.)*bl.y+nx(nRock,vW.xy/6.)*bl.z)*1.8, wr);
         // berges
         float sa = 1.-smoothstep(-.32,.02,vW.y+(mid-.5)*.3); c = mix(c, di*vec3(1.05,.98,.84), sa); c *= mix(1., .55, 1.-smoothstep(-.75,-.45,vW.y));
-        diffuseColor.rgb = c * texture2D(tShade,mu).r; gN = normalize(N0+vec3(n.x,0.,-n.y)*.55);`)
+        diffuseColor.rgb = c * texture2D(tShade,mu).r; gN = normalize(N0+vec3(n.x,0.,-n.y)*.55);
+        // boue mouillée et flaques
+        pud = wet*smoothstep(.985,.999,N0.y)*max(wd*(1.-ws), wc*.7)*smoothstep(.55,.62, fbm(p*.33+3.1)*.6+vn(p*1.3)*.3+vn(p*5.)*.1); float hum = wet*max(wd,wc);
+        diffuseColor.rgb *= 1.-.42*hum-.1*wet; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.012,.011,.010), pud*.85); gN = normalize(mix(gN, vec3(0.,1.,0.)+.09*vec3(vn(p*11.)-.5,0.,vn(p.yx*13.)-.5), pud));`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(1.,.62,wet*max(wd,wc)), .13, pud);')
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix*vec4(gN,0.)).xyz);');
   };
   return m;

@@ -1,7 +1,7 @@
 // Maisons : colombages, pierre, chaume ; toits, portes, fenêtres, lucarnes, cheminées.
 import * as THREE from 'three';
 import { rnd, pick } from './world.js';
-import { WOOD, IRON, GLASS, FIRE } from './kit.js';
+import { WOOD, IRON, GLASS, FIRE, DETAIL } from './kit.js';
 
 export const arch = (w, h, x = 0, y = 0, pointed = false, n = 7) => {      // contour d'une ouverture en arc, base en y
   const r = w / 2, o = [[x - r, y], [x + r, y]];
@@ -60,6 +60,12 @@ export function roof(k, c, w, d, y, rh, o = {}) {
       const b = T > .2 ? c : WOOD, u = (z0, y0, z1, y1) => { k.face(b, [[e * X, Y(y0), s * z0], [e * X, Y(y1), s * z1], [e * X, Y(y1) - T - .12, s * z1], [e * X, Y(y0) - T - .12, s * z0]], [e, 0, 0]); k.face('plank:#6b6058', [[e * X, Y(y0) - T, s * z0], [e * X, Y(y1) - T, s * z1], [e * (w / 2), Y(y1) - T, s * z1], [e * (w / 2), Y(y0) - T, s * z0]], [0, -1, 0]); };
       u(ze, ye, zb, yb); u(zb, yb, zh, yh);
     }
+  }
+  // rangs de tuiles (ou couches de chaume) légèrement relevés et irréguliers
+  if (DETAIL) for (const s of [1, -1]) {
+    const Lp = Math.hypot(zb - zh * 0, rh - yb), st = T > .2 ? .62 : .3, m = Math.max(2, Math.round(Lp / st)), e = T > .2 ? .075 : .04, nz = (rh - yb) / Lp, ny = zb / Lp;
+    for (let i = 0; i < m; i++) { const t0 = i / m, t1 = Math.min(1, (i + 1.12) / m), z0 = zb * (1 - t0), y0 = yb + (rh - yb) * t0, z1 = zb * (1 - t1), y1 = yb + (rh - yb) * t1; if (hip && z0 < zh) break; const lim = (z) => hip && z < zh ? xr + (X - xr) * z / zh : X, q = Math.max(3, Math.round(2 * X / (T > .2 ? .9 : .62)));
+      for (let j = 0; j < q; j++) { const H1 = Math.abs(Math.sin(i * 12.9 + j * 78.2 + s * 3 + w * 5) * 43758.5) % 1, h0 = e * (.7 + .65 * H1), dz = -.02 + .05 * (H1 * 7.3 % 1), a = -1 + 2 * j / q, b = -1 + 2 * (j + 1) / q, x0 = a * lim(z0), x1 = b * lim(z0), u0 = a * lim(z1), u1 = b * lim(z1), zz = z0 + dz, yy = y0 - dz * (rh - yb) / zb, A = [x0, Y(yy) + h0 * ny, s * (zz + h0 * nz)], B = [x1, Y(yy) + h0 * ny, s * (zz + h0 * nz)]; k.face(c, [A, B, [u1, Y(y1) + .006, s * z1], [u0, Y(y1) + .006, s * z1]], [0, 1, s]); k.face(c, [A, B, [x1, Y(yy) - .01, s * zz], [x0, Y(yy) - .01, s * zz]], [0, -.2, s]); for (const [P, xx, uu, o] of [[A, x0, u0, -1], [B, x1, u1, 1]]) k.face(c, [P, [xx, Y(yy) - .01, s * zz], [uu, Y(y1) + .006, s * z1]], [o, 0, 0]); } }
   }
   const n = Math.max(2, Math.round(2 * xr / .42)); if (T > .2) k.cyl(c, .26, .26, 2 * xr, 0, Y(rh) - xr - .04, 0, 10, { z: Math.PI / 2 });
   else for (let i = 0; i < n; i++) k.cyl(c.startsWith('slate') ? '#565d66' : ridge, .13, .15, 2 * xr / n + .05, -xr + (i + .5) * 2 * xr / n, Y(rh) - (xr / n) - .03, 0, 8, { z: Math.PI / 2 });

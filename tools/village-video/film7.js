@@ -7,6 +7,8 @@ import { tNoise, NOISE } from '/src/village/tex.js';
 import { makeFire } from './feu.js';
 import { makeHorse, poseHorse, gallopHorse, ride } from './cheval.js';
 import { makeDragon } from './dragon.js';
+import { makeContact, stormEnv, makeGrass } from './image.js';
+import { wet } from '/src/village/people.js';
 const WI = 1080, HE = 1920, FPS = 30, GOLD = '#ffc93c', INK = '#0d0a14';
 const TM = await (await fetch('./timing7.json')).json(), L = TM.lines, word = (l, re, d = 0, k = 0) => { const w = TM.words.filter((w) => w.l === l && re.test(w.w))[k]; return w ? w.s : L[l].s + d; };
 const cl = (v) => Math.min(1, Math.max(0, v)), lerp = W.lerp, io = (u) => u * u * (3 - 2 * u), out = (u) => 1 - (1 - u) ** 3, lin = (u) => u, prog = (t, a, b) => cl((t - a) / (b - a)), fr = (v) => v - Math.floor(v);
@@ -38,19 +40,21 @@ window.FILM = async (g) => {
   // débris : poutres noires, boucliers, flèches
   { const k = new Kit(); for (const h of W.HOUSES.slice(0, 18)) for (let i = 0; i < 9; i++) { const a = R(0, 6.28), r = R(3.2, 4.8), x = h.x + Math.cos(a) * r, z = h.z + Math.sin(a) * r; k.box(R() < .7 ? '#17110d' : '#3a322b', R(.6, 2), .14, .16, x, W.height(x, z) + R(0, .1), z, { y: R(0, 3), z: R(-.25, .25) }); } for (let i = 0; i < 26; i++) { const x = R(-8, 8), z = R(13, 40); if (!W.free(x, z)) continue; if (i % 2) { k.cyl(i % 4 > 1 ? '#24509a' : '#5e1219', .42, .42, .07, x, .04, z, 14, { x: R(-.12, .12), z: R(-.12, .12) }); k.ball(GOLD, .1, x, .13, z); } else { k.cyl('#5a4028', .02, .02, .9, x, 0, z, 5, { x: R(-.5, .5), z: R(-.5, .5) }); } } foes.add(k.mesh(wood)); }
 
+  // ---- qualité « film » : pluie sur les matières, reflets d'orage, herbe, ombres nettes ----
+  wet.value = .85; const env = stormEnv(renderer), windT = { value: 0 }, contact = makeContact(renderer, scene, camera, WI, HE); let sun; scene.traverse((o) => { if (o.isDirectionalLight && o.castShadow) sun = o; }); sun.shadow.normalBias = .025; sun.shadow.bias = -.0006; { let q = 7; const R2 = (a = 0, b = 1) => { q = (q * 16807) % 2147483647; return a + q / 2147483647 * (b - a); }; scene.add(makeGrass(R2, 12000, -17, 17, 50, 84, windT)); }
   const F = makeFire(g, R);
 
   // ---- figurants ----
   const team = (n, looks) => { const geo = looks.map(() => null); return Array.from({ length: n }, (_, i) => { const j = i % looks.length, p = g.person({ ...looks[j], geometry: geo[j] }); geo[j] ||= p.mesh.geometry; p.seed = R(0, 100); p.rotation.order = 'YXZ'; p.visible = false; p.s0 = p.scale.y; return p; }); };
-  const bl = { role: 'chevalier', body: '#24509a', plume: '#24509a', shield: '#24509a', sword: 1, scale: 1.28 }, rd = { role: 'chevalier', body: '#6e141d', plume: '#141014', shield: '#1b171c', emblem: '#3a0b10', sword: 1, scale: 1.32 };
-  const vill = team(12, [{ ...LOOKS[3], fork: 1 }, { ...LOOKS[8], sword: 1 }, { ...LOOKS[7], sword: 1 }, { ...LOOKS[9], sword: 1 }, { ...LOOKS[5], sword: 1 }, { ...LOOKS[10], sword: 1 }, { ...LOOKS[11], fork: 1 }, { ...LOOKS[6], fork: 1 }].map((o) => ({ ...o, basket: 0, scale: 1.27 })));
+  const bl = { role: 'chevalier', body: '#24509a', plume: '#24509a', shield: '#24509a', sword: 1, scale: 1.28 }, SK = ['#e0ac84', '#c98f68', '#8a5a3c', '#edbf9c', '#b67c55'], HR = ['#4a3222', '#1d1511', '#a5622c', '#6a4526', '#2e211a'], face = (o, i, k = 0) => ({ ...o, face: i + k, skin: SK[i % 5], hair: HR[(i * 2 + 1) % 5], fine: 0 }), rd = { role: 'chevalier', body: '#6e141d', plume: '#141014', shield: '#1b171c', emblem: '#3a0b10', sword: 1, scale: 1.32 };
+  const vill = team(12, [{ ...LOOKS[3], fork: 1 }, { ...LOOKS[8], sword: 1 }, { ...LOOKS[7], sword: 1 }, { ...LOOKS[9], sword: 1 }, { ...LOOKS[5], sword: 1 }, { ...LOOKS[10], sword: 1 }, { ...LOOKS[11], fork: 1 }, { ...LOOKS[6], fork: 1 }].map((o, i) => ({ ...o, basket: 0, scale: 1.27, face: i + 3, fine: i < 4 ? 1 : 0 })));
   // Ruben : tout en noir comme sa photo de profil, plumet et cape au bleu de l'armée
-  const RUB = { ...bl, body: '#16151b', shield: '#121117', plume: '#2f6fe0', cape: '#1d4fb0', scale: 1.36 }, ruben = team(1, [RUB])[0];
-  const army = [ruben, ...vill, ...team(54, [bl])], red = team(72, [{ ...rd, horns: 1, plume: 0 }, { ...rd, sword: 0, shield: 0, torch: 1 }, { ...rd, horns: 1, plume: 0, body: '#221c22', cape: '#5a1018' }]);
+  const RUB = { ...bl, body: '#16151b', shield: '#121117', plume: '#2f6fe0', cape: '#1d4fb0', scale: 1.36, fine: 1, face: 4 }, ruben = team(1, [RUB])[0];
+  const army = [ruben, ...vill, ...team(54, [0, 1, 2, 3, 4].map((i) => face(bl, i)))], red = team(72, [0, 1, 2, 3, 4, 5].map((i) => face([{ ...rd, horns: 1, plume: 0 }, { ...rd, sword: 0, shield: 0, torch: 1 }, { ...rd, horns: 1, plume: 0, body: '#221c22', cape: '#5a1018' }][i % 3], i, 11)));
   // Napoléon 2 : cheveux blancs, cape violette et noire comme sur la photo de profil
-  const EMP = { role: 'marchand', body: '#232c55', trim: '#e0b03c', legs: '#ece5d4', sleeve: '#232c55', hair: '#f1eff4', longHair: 1, cape: '#5b2a9d', empereur: 1, sword: 1, scale: 1.5 };
+  const EMP = { role: 'marchand', body: '#232c55', trim: '#e0b03c', legs: '#ece5d4', sleeve: '#232c55', hair: '#f1eff4', longHair: 1, cape: '#5b2a9d', empereur: 1, sword: 1, scale: 1.5, fine: 1, face: 2 };
   // JSP, commandant : habit vert à galons d'or, cape claire, cheval noir
-  const COM = { ...EMP, body: '#1f5a3e', sleeve: '#1f5a3e', hair: '#2a1c14', longHair: 0, cape: '#e9e2d2', scale: 1.46 };
+  const COM = { ...EMP, body: '#1f5a3e', sleeve: '#1f5a3e', hair: '#2a1c14', longHair: 0, cape: '#e9e2d2', scale: 1.46, face: 7, gloves: '#efe8da' };
   const steed = (look, coat) => { const h = makeHorse(coat), p = team(1, [{ ...look, scale: 1 }])[0]; h.scale.setScalar(1.5); scene.add(h); h.seat.add(p); h.rider = p; h.visible = false; return h; };
   const emp = team(1, [{ ...EMP, fatigue: 1 }])[0], com = team(1, [COM])[0], napo = steed(EMP), jsp = steed(COM, '#2b2624');
   const cast = [...army, ...red, emp, com];
@@ -196,7 +200,8 @@ window.FILM = async (g) => {
     for (const a of cast) a.visible = false; napo.visible = jsp.visible = dragon.visible = beams.visible = false; swords.forEach((m) => { m.visible = false; }); bulbs.forEach((b) => { b.visible = true; b.intensity = 0; b.distance = 24; });
     if (o.key) { const [X, Y, Z, k] = o.key; bulbs[0].position.set(X, Y, Z); bulbs[0].color.set(o.sky === 'aube' ? '#ffd9a0' : '#ff9a4c'); bulbs[0].intensity = k * (1 + .13 * Math.sin(t * 13) + .08 * Math.sin(t * 29)); }
     F.begin(t, state(t), .55, smC); s[8](t, u, t - s[0]); F.end(); if (dragon.visible) { bulbs[5].position.copy(dragon.position).add(v3.set(3, -7, 7)); bulbs[5].color.set('#ff6a30'); bulbs[5].distance = 60; bulbs[5].intensity = 95; bulbs[3].position.copy(dragon.position).add(v3.set(-9, 8, 9)); bulbs[3].color.set('#8fb0ff'); bulbs[3].distance = 60; bulbs[3].intensity = 200; } g.mats.glow.emissiveIntensity = 0; bleus.forEach((b) => { b.visible = t < tArmy || t >= tCent; }); poles.forEach((q) => { q.parent.visible = !(t >= tDrag && t < tFly); });
-    renderer.render(scene, camera); x.globalAlpha = 1; x.drawImage(renderer.domElement, 0, 0, WI, HE); post(t, o, fl);
+    scene.environment = env; scene.environmentIntensity = o.sky === 'aube' ? .72 : .62; windT.value = t; { const d = Math.max(9, Math.min(46, Math.hypot(p[0] - l[0], p[1] - l[1], p[2] - l[2]) * 1.6)), D = sun.userData.dir ||= sun.position.clone().sub(sun.target.position).normalize(), f = v3.set(l[0] - p[0], 0, l[2] - p[2]).normalize(); sun.target.position.set(p[0] + f.x * d * .75, 1, p[2] + f.z * d * .75); sun.position.copy(sun.target.position).addScaledVector(D, 150); Object.assign(sun.shadow.camera, { left: -d, right: d, top: d, bottom: -d, near: 40, far: 260 }); sun.shadow.camera.updateProjectionMatrix(); sun.target.updateMatrixWorld(); sun.shadow.needsUpdate = true; sun.intensity *= 1.7; }
+    contact(); x.globalAlpha = 1; x.drawImage(renderer.domElement, 0, 0, WI, HE); post(t, o, fl);
     if (t >= tSeul && t < tDrag) { const k = Math.exp(-(((t - tSeul - .85) / .32) ** 2)); x.fillStyle = `rgba(2,3,10,${.72 * k})`; x.fillRect(0, 0, WI, HE); }
     const w = prog(t, tFeu + .15, tFeu + .75) * (1 - prog(t, tNoir - .1, tNoir + .1)); if (w > 0) { const G = x.createRadialGradient(WI / 2, 800, 60, WI / 2, 800, 1500 * w + 100); G.addColorStop(0, `rgba(255,246,214,${w})`); G.addColorStop(.6, `rgba(255,150,40,${w})`); G.addColorStop(1, `rgba(200,50,8,${w * w})`); x.fillStyle = G; x.fillRect(0, 0, WI, HE); }
     count(t); cta(t); if (t < tFeu + .1) subs(t); end(t); x.globalAlpha = 1; x.fillStyle = '#000'; x.fillRect(0, 0, WI, 96); x.fillRect(0, HE - 96, WI, 96); const f0 = 1 - prog(t, .02, .4); if (f0 > 0) { x.fillStyle = `rgba(0,0,0,${f0})`; x.fillRect(0, 0, WI, HE); }

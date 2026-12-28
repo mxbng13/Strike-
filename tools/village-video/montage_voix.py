@@ -35,7 +35,7 @@ end = t + EP['fin']; out = np.zeros(int(end * SR))
 for s, a in parts: i = int(s * SR); out[i:i + len(a)] += a
 sf.write(D + '/voix.wav', out, SR)
 T = {'end': round(end, 3), 'nom': EP.get('nom'), 'lines': lines, 'words': words}
-if len(TXT) == 7:                         # épisode 1 : la frappe du commentaire (sons de clavier)
+if len(TXT) == 7 and 'veux' in TXT[4]:                         # épisode 1 : la frappe du commentaire (sons de clavier)
     W = lambda r: next(w['s'] for w in words if w['l'] == 4 and re.search(r, w['w'], re.I)); T['type'] = [W('veux') - .35, W('roi') + .2]
 json.dump(T, open(OUT, 'w'), ensure_ascii=False)
 print('durée', round(end, 1))

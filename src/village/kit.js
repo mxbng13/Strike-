@@ -10,6 +10,9 @@ const flat = (g) => { g = g.index ? g.toNonIndexed() : g; g.computeVertexNormals
 const geo = (k, make) => { if (!cache.has(k)) cache.set(k, make()); return cache.get(k); };
 const parse = (c) => { if (typeof c !== 'string') return ['paint', c]; const [m, t] = c.split(':'); return TILE[m] ? [m, t || '#fff'] : ['paint', c]; };
 const triGeo = () => flat(new THREE.ExtrudeGeometry(new THREE.Shape([[-.5, 0], [.5, 0], [0, 1]].map((p) => new THREE.Vector2(...p))), { depth: 1, bevelEnabled: false }).translate(0, 0, -.5).rotateY(Math.PI / 2));
+/** Cube aux arêtes abattues : elles accrochent la lumière. */
+const chanf = (w, h, d, b) => { const x = w / 2, y = h / 2, z = d / 2, s = new THREE.Shape([[-x + b, -y], [x - b, -y], [x, -y + b], [x, y - b], [x - b, y], [-x + b, y], [-x, y - b], [-x, -y + b]].map((p) => new THREE.Vector2(...p))); const g = new THREE.ExtrudeGeometry(s, { depth: d - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b * .9, bevelOffset: -b * .9, bevelSegments: 1, curveSegments: 1 }).translate(0, 0, -z + b); const f = g.index ? g.toNonIndexed() : g; f.computeVertexNormals(); return f; };
+export const DETAIL = !(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
 let count = 0; const frac = (v) => v - Math.floor(v);
 
 export class Kit {
@@ -27,10 +30,10 @@ export class Kit {
   }
   // repère du mur : u horizontal, v vers le haut (le long de la pente pour un toit)
   frame() { if (Math.abs(N.y) > .99) { U.set(1, 0, 0); V.set(0, 0, -1); } else { U.crossVectors(UP, N).normalize(); V.crossVectors(N, U); } }
-  put(g, c, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0, R = 0) {
+  put(g, c, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0, R = 0, dim = null) {
     const [mat, tint] = parse(c), b = this.bucket(mat), size = TILE[mat] || 1, p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv, wood = GRAIN[mat];
     m4.makeRotationFromEuler(e.set(rx, ry, rz)); m3.setFromMatrix4(m4); col.set(tint);
-    const s = [sx, sy, sz], A = s.indexOf(Math.max(...s)), o1 = wood ? frac(++count * .618) * 5 : 0, o2 = wood ? frac(count * .377) * 5 : 0, rep = Math.max(1, Math.round(6.283 * R / size)) * size, slant = R && sy ? Math.hypot(sy, R * .8 * (g.cone || 0)) : sy;
+    const s = dim || [sx, sy, sz], A = s.indexOf(Math.max(...s)), o1 = wood ? frac(++count * .618) * 5 : 0, o2 = wood ? frac(count * .377) * 5 : 0, rep = Math.max(1, Math.round(6.283 * R / size)) * size, slant = R && sy ? Math.hypot(sy, R * .8 * (g.cone || 0)) : sy;
     for (let i = 0; i < p.count; i++) {
       L.set(p.getX(i) * sx, p.getY(i) * sy, p.getZ(i) * sz); N.set(n.getX(i) / sx, n.getY(i) / sy, n.getZ(i) / sz).normalize();
       let u = 0, v = 0; const side = R && !g.cap(i);
@@ -42,7 +45,7 @@ export class Kit {
     }
   }
   // y = base de la pièce
-  box(c, w, h, d, x = 0, y = 0, z = 0, r = {}) { this.put(geo('b', () => new THREE.BoxGeometry(1, 1, 1).toNonIndexed()), c, x, y + h / 2, z, w, h, d, r.x, r.y, r.z); }
+  box(c, w, h, d, x = 0, y = 0, z = 0, r = {}) { const mn = Math.min(w, h, d); if (DETAIL && /^(beam|castle)/.test(c) && mn > .06 && mn < .6) { this.put(chanf(w, h, d, Math.min(.03, mn * .16)), c, x, y + h / 2, z, 1, 1, 1, r.x, r.y, r.z, 0, [w, h, d]); return; } this.put(geo('b', () => new THREE.BoxGeometry(1, 1, 1).toNonIndexed()), c, x, y + h / 2, z, w, h, d, r.x, r.y, r.z); }
   cyl(c, rt, rb, h, x = 0, y = 0, z = 0, n = 10, r = {}) {
     const k = rb ? rt / rb : 1, R = rb || rt, N8 = n <= 8;
     const g = geo(`c${k.toFixed(2)}_${n}`, () => { const i = new THREE.CylinderGeometry(k, 1, 1, n, 1), side = n * (k > 0 ? 6 : 6); let j = i.toNonIndexed(); if (N8) j.computeVertexNormals(); j.cone = Math.abs(1 - k) > .3 ? 1 - k : 0; j.cap = (q) => q >= side; return j; });

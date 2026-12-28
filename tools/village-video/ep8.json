@@ -1,0 +1,13 @@
+{
+  "texte": [
+    "Nous avons enfin réussi ! Nous sommes cent !",
+    "Cent soldats... avec pour roi, Napoléon 2 !",
+    "Et pour commandant... JSP !",
+    "La guerre a été dure. Très dure.",
+    "Mais ensemble... nous avons gagné !",
+    "Maintenant, notre village va enfin se reconstruire... avec plein de nouveaux métiers.",
+    "Forgeron, boulanger, archer, bûcheron... Et toi, tu veux quel métier ? Dis-le en commentaire !"
+  ],
+  "pauses": [1.7, 0.6, 1.5, 1.6, 5.9, 1.3, 0.8],
+  "fin": 3.2
+}
