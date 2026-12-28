@@ -1,0 +1,19 @@
+{
+  "texte": [
+    "Nous avons besoin... de votre aide.",
+    "Cette nuit, l'ennemi est revenu... et il n'est pas venu seul.",
+    "Notre village est en danger. Nos murs brûlent. Nos soldats tombent, un par un.",
+    "Pour le sauver, nous devons réunir cent personnes. Nous ne sommes que soixante-sept.",
+    "Il en manque trente-trois. Et si le prochain... c'était vous ?",
+    "Abonnez-vous. Likez le plus possible. Avant qu'il ne soit trop tard !"
+  ],
+  "pauses": [
+    1.2,
+    0.9,
+    4.4,
+    1.0,
+    1.0,
+    1.2
+  ],
+  "fin": 4.3
+}
