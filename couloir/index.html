@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Le couloir</title>
+<meta name="claude:search" content="Jeu 3D à la première personne dans le navigateur. On marche dans un couloir d'hôtel art déco, la nuit, jusqu'à un ascenseur que l'on appelle et dans lequel on entre. Se joue au clavier et à la souris ou au doigt sur téléphone. FPS, exploration, walking simulator.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Limelight&family=Josefin+Sans:wght@400;600&display=swap">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#0b0907;color:#f6ead2;color-scheme:dark;font:17px/1.5 'Josefin Sans',system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+[hidden]{display:none!important}
+#vignette{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.5))}
+#point{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;opacity:.55;pointer-events:none;transition:transform .15s,opacity .15s}
+#point.on{transform:scale(2.2);opacity:1;background:#ffd58a}
+#action{position:fixed;left:50%;top:58%;transform:translateX(-50%);min-height:44px;padding:10px 20px 8px;border:1px solid #d9b36c;border-radius:3px;background:rgba(18,12,8,.82);color:inherit;font:inherit;white-space:nowrap;touch-action:manipulation}
+#message{position:fixed;left:16px;right:16px;bottom:16%;text-align:center;text-shadow:0 1px 8px #000,0 0 2px #000;pointer-events:none;opacity:0;transition:opacity .3s}
+#manche{position:fixed;width:112px;height:112px;margin:-56px;border:2px solid rgba(255,230,180,.4);border-radius:50%;pointer-events:none}
+#manche i{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px;border-radius:50%;background:rgba(255,230,180,.45)}
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:clamp(20px,6vw,64px);background:linear-gradient(to top,rgba(8,5,3,.92),rgba(8,5,3,.25) 70%,transparent)}
+h1{margin:0;font:400 clamp(44px,9vw,84px)/1 Limelight,Georgia,serif}
+#menu p{margin:12px 0 22px;max-width:34em}
+#jouer{align-self:flex-start;min-height:52px;padding:14px 32px 10px;border:0;border-radius:3px;background:#dcb060;color:#1c1006;font:600 19px/1.2 'Josefin Sans',system-ui,sans-serif;cursor:pointer}
+#jouer:disabled{background:#4b3c28;color:#d8c8aa;cursor:default}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="vue"></canvas>
+<div id="vignette"></div>
+<div id="jeu" hidden>
+  <div id="point"></div>
+  <button id="action" hidden></button>
+  <div id="manche" hidden><i></i></div>
+</div>
+<div id="message" role="status"></div>
+<div id="menu">
+  <h1>Le couloir</h1>
+  <p id="aide"></p>
+  <button id="jouer" disabled>Préparation du décor…</button>
+</div>
+<script type="module" src="./jeu.js"></script>
+</body>
+</html>
