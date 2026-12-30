@@ -9,6 +9,9 @@ import { U, CAB, FOND, DEBUT, PORTES, PI_X, PI_L, PI_H } from './outils.js';
 import { etage } from './etages.js';
 import { angleEtage } from './textures.js';
 import * as sons from './sons.js';
+import { PARCOURS, TOTAL, enigme, alea } from './enigmes.js';
+import { plaques } from './coffret.js';
+import * as panneau from './panneau.js';
 
 const $ = (i) => document.getElementById(i);
 const tactile = matchMedia('(pointer: coarse)').matches;
@@ -16,6 +19,16 @@ $('aide').textContent = tactile
   ? "Pouce gauche pour marcher, pouce droit pour regarder. Touchez l'action qui s'affiche pour vous en servir."
   : "ZQSD ou flèches pour marcher, souris pour regarder, Maj pour courir, E ou clic pour agir. Échap libère la souris.";
 
+// ---- Progression : étape = nombre de coffrets vidés ; ouvert = le coffret de l'étape est ouvert, clé à prendre.
+const SAUVEGARDE = 'couloir-progression', P = { etape: 0, ouvert: false, etage: 1 };
+try { const s = JSON.parse(localStorage.getItem(SAUVEGARDE)); if (s && s.etape >= 0 && s.etape <= TOTAL) Object.assign(P, { etape: s.etape | 0, ouvert: !!s.ouvert, etage: Math.min(100, Math.max(1, s.etage | 0)) }); } catch {}
+const garder = () => { try { localStorage.setItem(SAUVEGARDE, JSON.stringify(P)); } catch {} };
+const rang = (piece) => PARCOURS.indexOf(piece), accessible = (piece) => rang(piece) <= P.etape;
+const numerosPieces = (n) => `${n * 4 - 3}-${n * 4}`;
+function afficherCle() {
+  $('cle').textContent = P.etape >= TOTAL ? 'Toutes les pièces sont ouvertes' : P.etape ? `Clé de la pièce ${PARCOURS[P.etape]}` : 'La pièce 1 est ouverte';
+  $('avancement').textContent = `${P.etape} / ${TOTAL} énigmes`; $('zero').hidden = !P.etape && !P.ouvert;
+}
 const RAYON = 0.27, YEUX = 1.66;
 let rendu;
 try {
@@ -58,6 +71,17 @@ scene.add(oeil); let envs = [];
 const photo = (z) => { oeil.position.set(0, 1.5, z); rendu.shadowMap.needsUpdate = true; oeil.update(rendu, scene); const t = pmrem.fromCubemap(cube.texture); envs.push(t); return t.texture; };
 scene.environmentIntensity = 1.35;
 let F = null; // l'étage affiché
+const versions = {};
+// Met le coffret d'une pièce dans l'état voulu par la progression.
+function preparer(c) {
+  const k = rang(c.num), K = c.coffret, fini = k < P.etape || (k === P.etape && P.ouvert);
+  K.poser(fini ? 1 : 0); K.but = K.t; K.cle.visible = k === P.etape && P.ouvert; accrocher(c);
+}
+function accrocher(c) {
+  if (c.plaques) { c.G.remove(c.plaques); c.plaques.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.map.dispose(); o.material.dispose(); } }); c.plaques = null; }
+  const k = rang(c.num); if (k !== P.etape || P.ouvert) return;
+  const e = enigme(k, versions[k]); if (e.plaques) { c.plaques = plaques(e.plaques, c.s, c.z, alea(k * 31 + (versions[k] || 0) + 1)); c.G.add(c.plaques); }
+}
 function afficher(N) {
   if (F) scene.remove(F.G);
   scene.add(N.G);
@@ -72,9 +96,11 @@ function afficher(N) {
   scene.environment = photo(-14); const un = envs[0]; scene.environment = photo(-14); // deux passages : deux rebonds de lumière
   un.dispose(); envs.shift(); vieux.forEach((t) => t.dispose());
   if (F) F.detruire();
-  F = N; rendu.shadowMap.needsUpdate = true;
+  F = N; P.etage = N.n; garder();
+  for (const c of F.chambres) preparer(c);
+  rendu.shadowMap.needsUpdate = true;
 }
-afficher(await construireEtage(1));
+afficher(await construireEtage(P.etage));
 D.M.bronze.envMap = pmrem.fromCubemap((oeil.position.set(0, 1.4, (CAB.z0 + CAB.z1) / 2), oeil.update(rendu, scene), cube.texture)).texture;
 rendu.shadowMap.needsUpdate = true;
 
@@ -113,6 +139,8 @@ function bloque(x, z) {
 const dansPiece = (c) => J.x * c.s > PI_X - 0.35 && Math.abs(J.z - c.z) < 2.4;
 function chambres(dt) {
   for (const c of F.chambres) {
+    const K = c.coffret; if (K.t !== K.but) { K.poser(Math.min(1, K.t + dt / 0.9)); rendu.shadowMap.needsUpdate = true; }
+    if (K.cle.visible) { K.cle.rotation.y += dt * 1.6; K.cle.position.y = 1.08 + Math.sin(performance.now() / 500) * 0.012; }
     const passe = Math.abs(J.x * c.s - 1.55) < 0.55 && Math.abs(J.z - c.z) < 0.8;
     if (c.but && !dansPiece(c) && Math.hypot(J.x - c.s * 1.5, J.z - c.z) > 3.2) { c.but = 0; sons.porte(); } // se referme derrière vous
     if (c.t === c.but || (!c.but && passe)) continue;
@@ -122,7 +150,7 @@ function chambres(dt) {
 }
 
 // ---- Ascenseur : absent → arrive → pause → ouvre → ouvert → ferme → la (→ voyage → pause)
-const A = { etat: 'absent', etage: 8, t: 0, attente: 0, dest: 0, vitesse: 1, pret: null };
+const A = { etat: 'absent', etage: P.etage > 8 ? P.etage - 7 : P.etage + 7, t: 0, attente: 0, dest: 0, vitesse: 1, pret: null };
 const dansCabine = () => J.z < CAB.z0;
 const auSeuil = () => Math.abs(J.z - (FOND - 0.13)) < RAYON + 0.2 && Math.abs(J.x) < CAB.ouv + 0.1;
 function ouvrir() { A.etat = 'ouvre'; sons.portes(); }
@@ -138,7 +166,7 @@ function voyager() {
 function ascenseur(dt) {
   if (A.etat === 'arrive') { if (avancer(F.n, dt)) arrivee(); }
   else if (A.etat === 'voyage') {
-    if (avancer(A.dest, dt) && A.pret) { A.dest = 0; arrivee(); message(`Étage ${F.n} · ${F.E.nom} · pièces ${F.n * 4 - 3} à ${F.n * 4}`); }
+    if (avancer(A.dest, dt) && A.pret) { A.dest = 0; arrivee(); message(`Étage ${F.n} · ${F.E.nom} · pièces ${numerosPieces(F.n)}`); }
   } else if (A.etat === 'pause') { if ((A.attente -= dt) < 0) ouvrir(); }
   else if (A.etat === 'ouvre' || A.etat === 'ferme') {
     if (A.etat === 'ferme' && auSeuil()) ouvrir();
@@ -161,32 +189,37 @@ function ascenseur(dt) {
 
 // ---- Actions
 let finMessage;
-function message(t) { $('message').textContent = t; $('message').style.opacity = 1; clearTimeout(finMessage); finMessage = setTimeout(() => { $('message').style.opacity = 0; }, 2800); }
+function message(t, duree = 3200) { $('message').textContent = t; $('message').style.opacity = 1; clearTimeout(finMessage); finMessage = setTimeout(() => { $('message').style.opacity = 0; }, duree); }
 const rayon = new THREE.Raycaster(); rayon.far = 3.2;
 let cible = null;
 function viser() {
   rayon.setFromCamera({ x: 0, y: 0 }, camera);
-  const dedans = dansCabine(), t = rayon.intersectObjects([...D.interactifs, ...F.interactifs], false).find((r) => !!r.object.userData.cabine === dedans);
-  cible = t && (t.object.userData.type !== 'chambre' || t.distance < 2.1) ? t.object.userData : null;
-  if (cible?.type === 'chambre') { const c = cible.chambre; cible.texte = (c.but ? 'Fermer la pièce ' : 'Ouvrir la pièce ') + c.num; }
+  const dedans = dansCabine(), t = rayon.intersectObjects([...D.interactifs, ...F.interactifs], false).find((r) => !!r.object.userData.cabine === dedans && (r.object.userData.type !== 'coffret' || dansPiece(r.object.userData.chambre)));
+  cible = t && (!/chambre|coffret/.test(t.object.userData.type) || t.distance < 2.1) ? t.object.userData : null;
+  if (cible?.type === 'chambre') { const c = cible.chambre; const k = rang(c.num); cible.texte = c.but ? 'Fermer la pièce ' + c.num : k > P.etape ? `Pièce ${c.num} · fermée à clé` : k === P.etape && k ? `Utiliser la clé sur la pièce ${c.num}` : 'Ouvrir la pièce ' + c.num; }
+  if (cible?.type === 'coffret') { const k = rang(cible.chambre.num); if (k !== P.etape || k >= TOTAL) cible = null; else cible.texte = !P.ouvert ? 'Examiner le coffret' : k === TOTAL - 1 ? 'Prendre la dernière clé' : `Prendre la clé de la pièce ${PARCOURS[k + 1]}`; }
   if (cible?.type === 'ascenseur') {
     if (Math.abs(J.x) > 1.4 || !['absent', 'la', 'ouvert', 'ouvre', 'ferme'].includes(A.etat)) cible = null;
     else cible.texte = A.etat === 'absent' ? "Appeler l'ascenseur" : "Entrer dans l'ascenseur";
   }
   if (cible?.type === 'portes') { if (['voyage', 'pause'].includes(A.etat)) cible = null; else cible.texte = A.etat === 'ouvert' || A.etat === 'ouvre' ? 'Sortir' : 'Ouvrir les portes'; }
-  if (cible?.type === 'etage') { if (A.etat === 'voyage' || A.etat === 'pause') cible = null; else cible.texte = `Étage ${cible.n} · ${etage(cible.n).nom}`; }
+  if (cible?.type === 'etage') { if (A.etat === 'voyage' || A.etat === 'pause') cible = null; else cible.texte = `Étage ${cible.n} · ${etage(cible.n).nom} · pièces ${numerosPieces(cible.n)}`; }
   $('point').classList.toggle('on', !!cible);
   $('action').hidden = !cible;
   const txt = cible ? (tactile ? cible.texte : 'E · ' + cible.texte) : '';
   if ($('action').textContent !== txt) $('action').textContent = txt;
 }
 function agir() {
-  if (!cible || !enJeu) return;
+  if (!cible || !enJeu || panneau.ouvert()) return;
   if (cible.type === 'chambre') {
-    const c = cible.chambre; sons.poignee(); setTimeout(sons.porte, 120);
+    const c = cible.chambre; sons.poignee();
+    if (!c.but && !accessible(c.num)) { message(P.etape ? `Fermée à clé. Votre clé ouvre la pièce ${PARCOURS[P.etape]}.` : 'Fermée à clé. Seule la pièce 1 est ouverte.'); return; }
+    if (!c.but && rang(c.num) === P.etape) sons.cle();
+    setTimeout(sons.porte, 120);
     if (c.but) c.but = 0;
-    else { for (const o of F.chambres) if (!dansPiece(o)) o.but = 0; c.but = 1; eclairerPiece(c); message(`Pièce ${c.num} · ${c.type}`); }
+    else { for (const o of F.chambres) if (!dansPiece(o)) o.but = 0; c.but = 1; eclairerPiece(c); message(`Pièce ${c.num} · ${c.type}` + (rang(c.num) === P.etape ? ' · Un coffret vous attend à l\'intérieur.' : '')); }
   }
+  if (cible.type === 'coffret') return P.ouvert ? prendreCle(cible.chambre) : resoudre(cible.chambre);
   if (cible.type === 'ascenseur') {
     if (A.etat === 'absent') { sons.clic(); A.etat = 'arrive'; lancer(F.n, 1.8); message("L'ascenseur arrive…"); }
     else { if (A.etat === 'la') sons.sonnette(); if (A.etat !== 'ouvert' && A.etat !== 'ouvre') ouvrir(); J.auto = 1; }
@@ -199,17 +232,34 @@ function agir() {
   }
 }
 
+function resoudre(c) {
+  const k = P.etape; touches.clear(); lacher(); $('jeu').hidden = true;
+  if (document.pointerLockElement) document.exitPointerLock();
+  panneau.ouvrir({
+    rang: `Énigme ${k + 1} sur ${TOTAL}`,
+    fabrique: (nouvelle) => { if (nouvelle) { versions[k] = (versions[k] || 0) + 1; accrocher(c); } return enigme(k, versions[k]); },
+    reussi: () => { P.ouvert = true; garder(); c.coffret.but = 1; c.coffret.cle.visible = true; accrocher(c); afficherCle(); },
+    ferme: () => { if (!enJeu) return; $('jeu').hidden = false; capturer(); },
+  });
+}
+function prendreCle(c) {
+  c.coffret.cle.visible = false; P.etape++; P.ouvert = false; garder(); afficherCle(); sons.cle();
+  message(P.etape >= TOTAL ? 'Vous avez résolu les 400 énigmes. L\'immeuble est à vous !' : `Vous avez la clé de la pièce ${PARCOURS[P.etape]}. À vous de trouver son étage.`, 6000);
+}
+
 // ---- Commandes
+const lacher = () => { manche.x = manche.y = 0; $('manche').hidden = true; doigts.clear(); };
+// Si la capture de la souris est refusée, on regarde en faisant glisser.
+const capturer = async () => { if (!tactile) try { await $('vue').requestPointerLock(); } catch { message('Maintenez le clic et glissez pour regarder.'); } };
 const regarder = (dx, dy, k) => {
   J.lacet -= dx * k; J.tangage = Math.max(-1.45, Math.min(1.45, J.tangage - dy * k));
 };
 const pause = () => { enJeu = false; touches.clear(); manche.x = manche.y = 0; $('jeu').hidden = true; $('menu').hidden = false; $('jouer').textContent = 'Reprendre'; };
 $('jouer').onclick = async () => {
   sons.demarrer(); enJeu = true; $('menu').hidden = true; $('jeu').hidden = false; $('jouer').blur();
-  // Si la capture de la souris est refusée, on regarde en faisant glisser.
-  if (!tactile) try { await $('vue').requestPointerLock(); } catch { message('Maintenez le clic et glissez pour regarder.'); }
+  capturer();
 };
-document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && enJeu) pause(); });
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && enJeu && !panneau.ouvert()) pause(); });
 addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && enJeu && !document.pointerLockElement) return pause();
   if (!enJeu) return;
@@ -268,17 +318,24 @@ let avant = performance.now(), cumul = 0, images = 0;
 function image(t) {
   const reel = (t - avant) / 1000; avant = t;
   const dt = Math.min(reel, 0.05);
-  if (enJeu) { deplacer(dt); chambres(dt); ascenseur(dt); }
+  if (enJeu) { if (!panneau.ouvert()) deplacer(dt); chambres(dt); ascenseur(dt); }
   const a = Math.min(1, Math.hypot(J.vx, J.vz) / 3.4), p = J.marche * Math.PI;
   camera.position.set(J.x + Math.cos(J.lacet) * Math.cos(p) * 0.012 * a, YEUX - Math.abs(Math.cos(p)) * 0.028 * a, J.z);
   camera.rotation.set(J.tangage, J.lacet, 0); camera.updateMatrixWorld();
-  if (enJeu) viser();
+  if (enJeu && !panneau.ouvert()) viser();
   compo.render(dt);
   // Appareil trop lent : on baisse la définition par paliers.
   if (reel < 0.5) { cumul += reel; images++; }
   if (images === 50) { if (cumul / images > 0.026 && densite > 0.75) { densite = Math.max(0.75, densite * 0.82); dimensionner(); } cumul = images = 0; }
 }
+// Effacer la progression demande une seconde confirmation.
+let sur = false;
+$('zero').onclick = () => {
+  if (!sur) { sur = true; $('zero').textContent = 'Tout effacer ? Touchez encore pour confirmer'; setTimeout(() => { sur = false; $('zero').textContent = 'Recommencer à zéro'; }, 4000); return; }
+  Object.assign(P, { etape: 0, ouvert: false }); garder(); for (const c of F.chambres) { c.but = 0; preparer(c); } afficherCle(); sur = false; $('zero').textContent = 'Recommencer à zéro';
+};
+afficherCle();
 rendu.compile(scene, camera);
 rendu.setAnimationLoop(image);
-$('jouer').disabled = false; $('jouer').textContent = 'Entrer';
-window.__couloir = { J, A, agir, scene, etage: () => F, aller: async (n) => { const t = performance.now(), N = await construireEtage(n), u = performance.now(); afficher(N); A.etage = n; return [Math.round(u - t), Math.round(performance.now() - u)]; }, cible: () => cible, info: rendu.info };
+$('jouer').disabled = false; $('jouer').textContent = P.etape || P.ouvert ? 'Continuer' : 'Entrer';
+window.__couloir = { J, A, P, PARCOURS, enigme, versions, maj: () => { F.chambres.forEach(preparer); afficherCle(); }, agir, scene, etage: () => F, aller: async (n) => { const t = performance.now(), N = await construireEtage(n), u = performance.now(); afficher(N); A.etage = n; return [Math.round(u - t), Math.round(performance.now() - u)]; }, cible: () => cible, info: rendu.info };

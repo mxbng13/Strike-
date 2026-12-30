@@ -6,6 +6,7 @@ import { std, lueur, chantier, zone, hasard, H, U, X, DEBUT, FOND, PORTES, OUV, 
 import { LAMPES, OBJETS } from './objets.js';
 import { piece, typePiece } from './pieces.js';
 import { etage } from './etages.js';
+import { coffret } from './coffret.js';
 
 const LONG = DEBUT - FOND, MIL = (DEBUT + FOND) / 2, NICHE = 0.16;
 // Textures communes à tous les étages (créées une seule fois)
@@ -129,12 +130,12 @@ export async function construireEtage(n) {
       const pivot = new THREE.Group(), corps = D.finir(new THREE.Group()), zg = p - OUV / 2 + 0.02, xg = s * (X + NICHE + 0.02);
       const pq = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.12), std({ map: T.plaque(num), roughness: 0.35 })); pq.position.set(s * (X + NICHE - 0.026), 1.6, p); pq.rotation.y = -s * Math.PI / 2; corps.add(pq);
       pivot.position.set(xg, 0, zg); corps.position.set(-xg, 0, -zg); pivot.add(corps); G.add(pivot);
-      const type = typePiece(n, i * 2 + (s > 0 ? 1 : 0)), P = piece(M, s, p, type, h, n);
-      P.G.visible = false; G.add(P.G); obstacles.push(...P.obstacles);
-      const c = { s, z: p, num, type, t: 0, but: 0, pivot, G: P.G,
+      const type = typePiece(n, i * 2 + (s > 0 ? 1 : 0)), P = piece(M, s, p, type, h, n), K = coffret(M, s, p);
+      P.G.visible = false; P.G.add(K.G); G.add(P.G); obstacles.push(...P.obstacles, K.obstacle);
+      const c = { s, z: p, num, type, t: 0, but: 0, pivot, G: P.G, coffret: K,
         ferme: [Math.min(s * X, s * PI_X), Math.max(s * X, s * PI_X), p - OUV / 2, p + OUV / 2],
         vantail: [Math.min(xg, s * 2.5), Math.max(xg, s * 2.5), zg - 0.02, zg + 0.02] };
-      chambres.push(c);
+      K.zone.userData.chambre = c; interactifs.push(K.zone); chambres.push(c);
       interactifs.push(zone(corps, xg, 1.1, p, 0.1, HP, OUV, { type: 'chambre', chambre: c }));
       await souffle();
     }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Le couloir</title>
-<meta name="claude:search" content="Jeu 3D à la première personne dans le navigateur. Un ascenseur aux cent boutons dessert 100 étages, chacun avec son décor (art déco, aquarium, volcan, station orbitale…) et ses quatre pièces à ouvrir, numérotées de 1 à 400. Se joue au clavier et à la souris ou au doigt sur téléphone. FPS, exploration, walking simulator.">
+<meta name="claude:search" content="Jeu 3D à la première personne et jeu d'évasion dans un immeuble de 100 étages aux décors différents. Seule la pièce 1 est ouverte ; chaque pièce contient une énigme (code, suite, sudoku, taquin, mémoire, logique) dont le coffret donne la clé d'une autre des 400 pièces. Clavier et souris, ou doigts sur téléphone. Escape game, exploration.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Limelight&family=Josefin+Sans:wght@400;600&display=swap">
 <style>
@@ -14,7 +14,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 #vignette{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.5))}
 #point{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;opacity:.55;pointer-events:none;transition:transform .15s,opacity .15s}
 #point.on{transform:scale(2.2);opacity:1;background:#ffd58a}
-#action{position:fixed;left:50%;top:66%;transform:translateX(-50%);min-height:44px;padding:10px 20px 8px;border:1px solid #d9b36c;border-radius:3px;background:rgba(18,12,8,.82);color:inherit;font:inherit;white-space:nowrap;touch-action:manipulation}
+#action{position:fixed;left:50%;top:66%;transform:translateX(-50%);min-height:44px;padding:10px 20px 8px;border:1px solid #d9b36c;border-radius:3px;background:rgba(18,12,8,.82);color:inherit;font:inherit;width:max-content;max-width:min(92vw,560px);touch-action:manipulation}
 #message{position:fixed;left:16px;right:16px;bottom:16%;text-align:center;text-shadow:0 1px 8px #000,0 0 2px #000;pointer-events:none;opacity:0;transition:opacity .3s}
 #manche{position:fixed;width:112px;height:112px;margin:-56px;border:2px solid rgba(255,230,180,.4);border-radius:50%;pointer-events:none}
 #manche i{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px;border-radius:50%;background:rgba(255,230,180,.45)}
@@ -23,6 +23,55 @@ h1{margin:0;font:400 clamp(44px,9vw,84px)/1 Limelight,Georgia,serif}
 #menu p{margin:12px 0 22px;max-width:34em}
 #jouer{align-self:flex-start;min-height:52px;padding:14px 32px 10px;border:0;border-radius:3px;background:#dcb060;color:#1c1006;font:600 19px/1.2 'Josefin Sans',system-ui,sans-serif;cursor:pointer}
 #jouer:disabled{background:#4b3c28;color:#d8c8aa;cursor:default}
+#suivi{position:fixed;left:16px;top:16px;pointer-events:none;text-shadow:0 1px 6px #000,0 0 2px #000;line-height:1.35}
+#cle{font-weight:600;color:#ffd58a}
+#avancement{font-size:15px}
+#zero{align-self:flex-start;min-height:44px;margin-top:8px;padding:8px 0;border:0;background:none;color:#e6d3b0;font:inherit;text-decoration:underline;cursor:pointer}
+#panneau{position:fixed;inset:0;display:grid;place-items:center;padding:12px;background:rgba(6,4,2,.62)}
+#cadre{width:100%;max-width:560px;max-height:100%;overflow-y:auto;padding:20px clamp(16px,4vw,28px);border:1px solid #d9b36c;outline:1px solid #d9b36c;outline-offset:-7px;background:#1c120b}
+#cadre.non{animation:non .3s}
+@keyframes non{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+#cadre h2{margin:0;font:400 32px/1.1 Limelight,Georgia,serif;color:#ffdc9a}
+#rang{margin:0 0 4px;color:#d9c39a}
+#consigne{margin:10px 0 14px}
+#retour{min-height:1.5em;margin:12px 0 6px;text-align:center;color:#ffb48a}
+#retour.ok{color:#9be8a4;font-weight:600}
+#cadre button{min-height:44px;border:1px solid #8a6a3c;border-radius:3px;background:#33231a;color:#f6ead2;font:inherit;cursor:pointer;touch-action:manipulation}
+#cadre button.ok{background:#dcb060;color:#1c1006;font-weight:600}
+#cadre button.texte{display:block;margin:12px auto 0;padding:6px 16px}
+#outils{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+#outils button{flex:1 1 130px;padding:8px 10px}
+.ligne{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 16px;margin:12px 0}
+.grand{font-size:28px;line-height:1.2}
+.grand b{color:#ffd58a}
+.code{letter-spacing:.06em;color:#ffdc9a}
+.alphabet{text-align:center;color:#cdb991;font-size:15px}
+.sym{font:28px/1 'Segoe UI Symbol','Noto Sans Symbols2',sans-serif}
+.plaque{display:grid;justify-items:center;align-content:center;min-width:54px;min-height:60px;padding:8px;border:1px solid #8a6a3c}
+.plaque small{font-size:16px}
+.equation{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;margin:8px 0;font-size:24px}
+.question{padding-top:10px;border-top:1px solid #8a6a3c;color:#ffd58a}
+.essai{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 16px;padding:7px 0;border-bottom:1px solid #4b3825}
+.essai b{font-size:22px;letter-spacing:.1em}
+.ecran{margin:12px auto;padding:10px 12px 6px;max-width:300px;min-height:52px;text-align:center;font-size:28px;line-height:1.2;background:#0b0704;color:#ffb347}
+.pave{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;max-width:300px;margin:0 auto;font-size:20px}
+.saisie{display:flex;gap:8px;margin-top:14px}
+.saisie input{flex:1;min-width:0;min-height:48px;padding:8px 12px;border:1px solid #8a6a3c;border-radius:0;background:#0b0704;color:#ffdc9a;font:600 20px 'Josefin Sans',sans-serif;text-transform:uppercase;-webkit-user-select:text;user-select:text}
+.saisie button{padding:0 22px}
+.coffrets{display:grid;gap:7px}
+.coffrets button{display:flex;align-items:center;gap:14px;padding:8px 14px;text-align:start}
+.coffrets b{font-size:22px;color:#ffd58a}
+.grille{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:7px;width:min(100%,300px,48vh);margin:14px auto}
+#cadre .grille button{aspect-ratio:1;min-height:0;padding:0;font-size:24px}
+#cadre .memoire .on,#cadre .lumieres .on{background:#ffc860;border-color:#fff0c8;box-shadow:0 0 18px #ffb347}
+#cadre .memoire .faux{background:#c23a28}
+#cadre .lumieres .aide{outline:4px solid #6fe0ff}
+#cadre .taquin .vide{visibility:hidden}
+.sudoku{gap:3px}
+#cadre .sudoku .fixe{background:#5a4128;color:#ffdc9a;font-weight:600;cursor:default}
+#cadre .sudoku .bd{margin-right:5px}
+#cadre .sudoku .bb{margin-bottom:5px}
+@media(prefers-reduced-motion:reduce){#cadre.non{animation:none}}
 button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
@@ -31,6 +80,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 <canvas id="vue"></canvas>
 <div id="vignette"></div>
 <div id="jeu" hidden>
+  <div id="suivi"><div id="cle"></div><div id="avancement"></div></div>
   <div id="point"></div>
   <button id="action" hidden></button>
   <div id="manche" hidden><i></i></div>
@@ -38,8 +88,20 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 <div id="message" role="status"></div>
 <div id="menu">
   <h1>Le couloir</h1>
+  <p>Seule la pièce 1 est ouverte. Résolvez l'énigme de son coffret : elle cache la clé d'une autre pièce, quelque part dans les 100 étages.</p>
   <p id="aide"></p>
   <button id="jouer" disabled>Préparation du décor…</button>
+  <button id="zero" hidden>Recommencer à zéro</button>
+</div>
+<div id="panneau" role="dialog" aria-modal="true" aria-labelledby="titre" hidden>
+  <div id="cadre">
+    <p id="rang"></p>
+    <h2 id="titre"></h2>
+    <p id="consigne"></p>
+    <div id="zone"></div>
+    <p id="retour" role="status"></p>
+    <div id="outils"><button id="indice" type="button">Indice</button><button id="autre" type="button">Autre version</button><button id="fermer" type="button">Fermer</button></div>
+  </div>
 </div>
 <script type="module" src="./jeu.js"></script>
 </body>

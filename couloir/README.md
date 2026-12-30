@@ -12,4 +12,9 @@ Lancer : `npx serve couloir` puis ouvrir l'adresse affichée (aucune compilation
 - `motifs.js`, `textures.js` : murs, sols, tableaux, paysages et matières dessinés par le code
 - `outils.js` : dimensions, éclairage, outils de construction
 - `jeu.js` : déplacement, collisions, ascenseur, commandes
+- `enigmes.js` : ordre des 400 pièces et fabrication des 10 familles d'énigmes, de difficulté croissante
+- `panneau.js` : affichage et saisie des énigmes
+- `coffret.js` : coffret, clé et plaques cachées dans les pièces
 - `sons.js` : sons synthétisés
+
+Seule la pièce 1 est ouverte au départ ; chaque coffret donne la clé d'une autre pièce. La progression est gardée dans le navigateur (localStorage).

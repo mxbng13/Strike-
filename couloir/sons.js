@@ -36,3 +36,7 @@ export const sonnette = () => { for (const [f, v] of [[1318, 0.2], [2637, 0.07],
 export const portes = () => bruit('bandpass', 420, 0.32, 1.3, 0.25);
 export const porte = () => bruit('lowpass', 480, 0.4, 0.5, 0.12);
 export const machinerie = (on) => { if (ctx) moteur.gain.setTargetAtTime(on ? 0.5 : 0, ctx.currentTime, 0.35); };
+export const touche = (i) => note([262, 330, 392, 523, 587, 659, 784, 880, 1046][i], 0.18, 0.45);
+export const reussite = () => [523, 659, 784, 1046].forEach((f, i) => note(f, 0.14, 0.7, i * 0.11));
+export const rate = () => { note(150, 0.25, 0.3); note(142, 0.2, 0.35, 0.05); };
+export const cle = () => { for (let i = 0; i < 4; i++) note(2400 + i * 530, 0.07, 0.35, i * 0.07); };
