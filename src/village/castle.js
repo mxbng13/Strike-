@@ -63,7 +63,7 @@ export function buildCastle(k, g, flags) {
     k.box(ST, 3.6, 2.2, 2.4, 0, 8.2, q - .1); k.at(0, 0, q - .1, 0, () => { roof(k, SL, 3.6, 2.4, 10.4, 2.6, { ov: .3, side: .1, hip: .3 }); }); for (const x of [-.9, .9]) win(k, g, x, 8.9, q + 1.1, 0, .5, .8, { stone: 1 });
     for (let i = 0; i < 7; i++) k.box(IRON, .09, 1.7, .09, -1.5 + i * .5, 2.9, q + 1.2); for (const y of [3.1, 3.6, 4.1]) k.box(IRON, 3.3, .08, .1, 0, y, q + 1.2);     // herse relevée
     k.box('#24478c', 1.3, 2, .06, 0, 5, q + 1.64); k.box(GOLD, .5, .5, .05, 0, 5.8, q + 1.68, { z: .785 }); k.box(GOLD, 1.3, .1, .07, 0, 4.95, q + 1.64);
-    k.box('plank', 3.3, .16, 3.4, 0, -.04, q + 3.5); for (const s of [1, -1]) { k.box(WOOD, .2, .22, 3.4, s * 1.65, -.02, q + 3.5); k.box(IRON, .07, 5.1, .07, s * 1.6, 2.35 - 2.55 + .05, q + 3.4, { x: -.78 }); k.at(s * 1.72, 0, q + 1.5, s * -1.1, () => { k.box('plank:#b89a80', 1.6, 3.4, .12, s * .8, 0, 0); for (const y of [.6, 1.7, 2.8]) k.box(IRON, 1.5, .1, .16, s * .8, y, 0); }); }
+    k.box('plank', 3.3, .16, 3.4, 0, -.04, q + 3.5); for (const s of [1, -1]) { k.box(WOOD, .2, .22, 3.4, s * 1.65, -.02, q + 3.5); k.box(IRON, .07, 5.1, .07, s * 1.6, 2.35 - 2.55 + .05, q + 3.4, { x: -.78 }); if (!globalThis.PORTE_FERMEE) k.at(s * 1.72, 0, q + 1.5, s * -1.1, () => { k.box('plank:#b89a80', 1.6, 3.4, .12, s * .8, 0, 0); for (const y of [.6, 1.7, 2.8]) k.box(IRON, 1.5, .1, .16, s * .8, y, 0); }); }
 
     // ---- logis ----
     k.at(0, 0, -5, 0, () => {

@@ -1,0 +1,19 @@
+{
+  "texte": [
+    "Zéro commentaire. Zéro !",
+    "Le roi Napoléon 2 a posé une question à tout le village... et personne n'a répondu.",
+    "Alors, sans boulanger... plus de pain. Sans forgeron... plus d'épées. Et sans garde... plus personne ne surveille la porte.",
+    "Et cette nuit... quelqu'un a frappé.",
+    "Il porte la marque de l'ennemi. Et dans ses bras... un œuf de dragon.",
+    "Alors, on lui ouvre ? Écris oui... ou non, en commentaire. C'est toi qui décides !"
+  ],
+  "pauses": [
+    0.35,
+    0.55,
+    0.45,
+    2.1,
+    2.7,
+    0.8
+  ],
+  "fin": 3.1
+}
