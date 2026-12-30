@@ -33,5 +33,6 @@ export const pas = (dur) => dur ? bruit('bandpass', 900, 0.35, 0.09) : bruit('lo
 export const clic = () => bruit('highpass', 2200, 0.25, 0.04);
 export const poignee = () => { bruit('bandpass', 1500, 0.5, 0.07); setTimeout(() => bruit('bandpass', 1100, 0.5, 0.09), 110); };
 export const sonnette = () => { for (const [f, v] of [[1318, 0.2], [2637, 0.07], [3951, 0.03]]) note(f, v, 1.8); for (const [f, v] of [[1046, 0.2], [2093, 0.07]]) note(f, v, 2.2, 0.38); };
-export const portes = () => bruit('bandpass', 420, 0.32, 1.9, 0.35);
+export const portes = () => bruit('bandpass', 420, 0.32, 1.3, 0.25);
+export const porte = () => bruit('lowpass', 480, 0.4, 0.5, 0.12);
 export const machinerie = (on) => { if (ctx) moteur.gain.setTargetAtTime(on ? 0.5 : 0, ctx.currentTime, 0.35); };
