@@ -1,0 +1,19 @@
+{
+  "texte": [
+    "Merci pour vos commentaires ! Vous avez voté... et c'est non, à 60% !",
+    "Alors, la porte est restée fermée. Et l'inconnu est reparti... sans dire un mot.",
+    "Et notre nouveau garde, c'est... ZYROX ! Mais au petit matin... devant la porte... il y a l'œuf.",
+    "Un bébé dragon ! Le petit de celui qu'on a tué pendant la guerre.",
+    "Le commandant JSP veut le chasser. Le roi Napoléon 2, lui, veut le garder.",
+    "Alors, on le garde ? Écris oui... ou non. Et surtout, donne-lui un nom !"
+  ],
+  "pauses": [
+    0.3,
+    0.5,
+    0.6,
+    2.9,
+    0.6,
+    0.5
+  ],
+  "fin": 3.4
+}
